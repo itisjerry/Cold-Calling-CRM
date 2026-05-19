@@ -14,9 +14,10 @@ import { DEFAULT_WEIGHTS } from "./scoring";
 import { normalizePhone } from "./utils";
 import { resolveTimezone } from "./timezones";
 import { scheduleNextAttempt } from "./lead-scheduler";
+import { SAMPLE_USERS } from "./sample-data";
 import {
-  SAMPLE_LEADS, SAMPLE_TASKS, SAMPLE_HISTORY, SAMPLE_PROJECTS, SAMPLE_USERS,
-} from "./sample-data";
+  persistLead, persistLeadsBulk, persistHistory, persistTask, persistReminder, persistProject,
+} from "./supabase-sync-bridge";
 
 export const isSupabaseConfigured =
   !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -52,6 +53,13 @@ interface StoreState {
 
   loadSampleData: () => void;
   wipe: () => void;
+
+  // Supabase sync
+  hydrateFromSupabase: (data: {
+    leads?: Lead[]; history?: LeadHistory[]; projects?: Project[];
+    tasks?: Task[]; reminders?: Reminder[];
+  }) => void;
+  applyRealtime: (table: string, event: "INSERT" | "UPDATE" | "DELETE", row: any) => void;
 
   // leads
   addLead: (lead: Partial<Lead>) => Lead;
@@ -159,6 +167,15 @@ function uid(prefix = "") {
   return `${prefix}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+// Real UUID for anything that round-trips to Supabase. Fall back to uid() in
+// non-browser contexts (e.g. SSR test runs).
+function realUuid(): string {
+  if (typeof crypto !== "undefined" && typeof (crypto as any).randomUUID === "function") {
+    return (crypto as any).randomUUID();
+  }
+  return `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
 function nowIso() { return new Date().toISOString(); }
 
 export const useStore = create<StoreState>()(
@@ -212,128 +229,19 @@ export const useStore = create<StoreState>()(
         set({ users: get().users.map((u) => (u.id === id ? { ...u, active: false } : u)) }),
 
       loadSampleData: () => {
-        // assign sample leads round-robin to agent users
-        const agentIds = SAMPLE_USERS.filter((u) => u.role === "agent").map((u) => u.id);
-        const leads = SAMPLE_LEADS.map((l, i) => ({
-          ...l,
-          owner_id: agentIds[i % agentIds.length],
-        }));
-        // assign sample tasks round-robin
-        const tasks = SAMPLE_TASKS.map((t, i) => ({
-          ...t,
-          user_id: agentIds[i % agentIds.length],
-          assigned_by: "user-admin",
-        }));
-        // sample projects to first agent
-        const projects = SAMPLE_PROJECTS.map((p) => ({ ...p, owner_id: agentIds[0] ?? null }));
-
-        // seed a couple of activity events + a reminder + an update request
-        const now = nowIso();
-        const reminders: Reminder[] = [
-          {
-            id: uid("rem-"),
-            org_id: "demo",
-            user_id: agentIds[0] ?? "user-sara",
-            created_by: "user-admin",
-            message: "Don't forget to follow up with Marcus Chen before EOD.",
-            fires_at: new Date(Date.now() + 4 * 3600000).toISOString(),
-            lead_id: leads[0]?.id ?? null,
-            project_id: null,
-            done: false,
-            created_at: now,
-          },
-          // Fires ~45s after sign-in so the notification chime + popup demoes itself
-          {
-            id: uid("rem-"),
-            org_id: "demo",
-            user_id: agentIds[0] ?? "user-sara",
-            created_by: "user-admin",
-            message: "Heads up — your top priority lead just entered their calling window.",
-            fires_at: new Date(Date.now() + 45 * 1000).toISOString(),
-            lead_id: leads[0]?.id ?? null,
-            project_id: null,
-            done: false,
-            created_at: now,
-          },
-        ];
-
-        // Seed a couple of sample chat messages between admin and first agent
-        const sampleMessages: Message[] = [
-          {
-            id: uid("msg-"),
-            org_id: "demo",
-            from_user: "user-admin",
-            to_user: agentIds[0] ?? "user-sara",
-            body: "Welcome aboard! Ping me here if you hit any blockers — I'm watching the dashboard. 🎯",
-            lead_id: null,
-            project_id: null,
-            read_at: null,
-            created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
-          },
-          {
-            id: uid("msg-"),
-            org_id: "demo",
-            from_user: agentIds[0] ?? "user-sara",
-            to_user: "user-admin",
-            body: "Got it, thanks! Marcus Chen looks promising — going to dial him in the next window.",
-            lead_id: leads[0]?.id ?? null,
-            project_id: null,
-            read_at: null,
-            created_at: new Date(Date.now() - 1000 * 60 * 8).toISOString(),
-          },
-        ];
-        const updateRequests: UpdateRequest[] = [
-          {
-            id: uid("ur-"),
-            org_id: "demo",
-            requester_id: "user-admin",
-            agent_id: agentIds[0] ?? "user-sara",
-            lead_id: leads[2]?.id ?? null,
-            project_id: null,
-            question: "Where are we with this lead? Did we book the callback?",
-            reply: null,
-            status: "pending",
-            due_at: new Date(Date.now() + 24 * 3600000).toISOString(),
-            answered_at: null,
-            created_at: now,
-          },
-        ];
-        const notifications: Notification[] = [
-          {
-            id: uid("n-"),
-            user_id: agentIds[0] ?? "user-sara",
-            org_id: "demo",
-            kind: "update_request",
-            title: "Update requested",
-            body: "Yahya asked for an update on a lead.",
-            link: "/inbox",
-            read_at: null,
-            created_at: now,
-          },
-        ];
-        const activity: ActivityEvent[] = [
-          {
-            id: uid("ev-"),
-            org_id: "demo",
-            actor_id: "user-admin",
-            kind: "sample_data_loaded",
-            target_table: null,
-            target_id: null,
-            payload: { leads: leads.length, tasks: tasks.length },
-            created_at: now,
-          },
-        ];
-
+        // Real-data mode: no dummy seeds. We just mark the workspace as seeded so
+        // signIn() doesn't re-run this every login. Leads, tasks, etc. come from
+        // Supabase (or CSV import) at runtime.
         set({
-          leads,
-          history: SAMPLE_HISTORY,
-          projects,
-          tasks,
-          reminders,
-          updateRequests,
-          notifications,
-          activity,
-          messages: sampleMessages,
+          leads: [],
+          history: [],
+          projects: [],
+          tasks: [],
+          reminders: [],
+          updateRequests: [],
+          notifications: [],
+          activity: [],
+          messages: [],
           seeded: true,
         });
       },
@@ -345,9 +253,94 @@ export const useStore = create<StoreState>()(
           seeded: false,
         }),
 
+      hydrateFromSupabase: (data) => {
+        set({
+          leads:     data.leads     ?? [],
+          history:   data.history   ?? [],
+          projects:  data.projects  ?? [],
+          tasks:     data.tasks     ?? [],
+          reminders: data.reminders ?? [],
+          seeded: true,
+        });
+      },
+
+      applyRealtime: (table, event, row) => {
+        const remove = <T extends { id: string }>(arr: T[]) => arr.filter((x) => x.id !== row.id);
+        const upsert = <T extends { id: string }>(arr: T[], next: T) => {
+          const i = arr.findIndex((x) => x.id === next.id);
+          if (i === -1) return [next, ...arr];
+          const copy = arr.slice(); copy[i] = next; return copy;
+        };
+
+        if (event === "DELETE") {
+          if (table === "leads")        set({ leads:     remove(get().leads) });
+          else if (table === "lead_history") set({ history:   remove(get().history) });
+          else if (table === "projects")     set({ projects:  remove(get().projects) });
+          else if (table === "tasks")        set({ tasks:     remove(get().tasks) });
+          else if (table === "reminders")    set({ reminders: remove(get().reminders) });
+          return;
+        }
+
+        // INSERT / UPDATE — coerce Supabase row → local store shape
+        if (table === "leads") {
+          const mapped: Lead = {
+            id: row.id, org_id: row.org_id, owner_id: row.owner_id,
+            name: row.name, company: row.company, title: row.title,
+            email: row.email, phone: row.phone, phone_normalized: row.phone_normalized,
+            city: row.city, state: row.state, country: row.country, timezone: row.timezone,
+            industry: row.industry, service_interest: row.service_interest, source: row.source,
+            tags: row.tags ?? [],
+            status: row.status ?? "New", temperature: row.temperature ?? "Warm",
+            pipeline: row.pipeline ?? "New",
+            score: row.score ?? 0, attempts: row.attempts ?? 0,
+            budget: row.budget, decision_maker: row.decision_maker ?? false,
+            next_callback_at: row.next_callback_at, last_contact_at: row.last_contact_at,
+            notes: row.notes,
+            next_attempt_at: row.next_attempt_at ?? null,
+            sandboxed: row.sandboxed ?? false,
+            not_interested_reason: row.not_interested_reason ?? null,
+            created_at: row.created_at ?? nowIso(),
+            updated_at: row.updated_at ?? nowIso(),
+          };
+          set({ leads: upsert(get().leads, mapped) });
+        } else if (table === "lead_history") {
+          const mapped: LeadHistory = {
+            id: row.id, lead_id: row.lead_id, org_id: row.org_id,
+            by_user: row.by_user, type: row.type, disposition: row.disposition,
+            note: row.note, meta: row.meta ?? {}, created_at: row.created_at ?? nowIso(),
+          };
+          set({ history: upsert(get().history, mapped) });
+        } else if (table === "projects") {
+          const mapped: Project = {
+            id: row.id, org_id: row.org_id, lead_id: row.lead_id, owner_id: row.owner_id,
+            name: row.name, stage: row.stage ?? "Discovery", value: row.value,
+            start_date: row.start_date, due_date: row.due_date, notes: row.notes,
+            created_at: row.created_at ?? nowIso(), updated_at: row.updated_at ?? nowIso(),
+          };
+          set({ projects: upsert(get().projects, mapped) });
+        } else if (table === "tasks") {
+          const mapped: Task = {
+            id: row.id, org_id: row.org_id, user_id: row.user_id, assigned_by: null,
+            title: row.title, description: row.description, due_at: row.due_at,
+            priority: row.priority ?? "medium",
+            lead_id: row.lead_id, project_id: row.project_id,
+            done: row.done ?? false, created_at: row.created_at ?? nowIso(),
+          };
+          set({ tasks: upsert(get().tasks, mapped) });
+        } else if (table === "reminders") {
+          const mapped: Reminder = {
+            id: row.id, org_id: row.org_id, user_id: row.user_id, created_by: null,
+            message: row.message, fires_at: row.fires_at,
+            lead_id: row.lead_id, project_id: null,
+            done: row.done ?? false, created_at: row.created_at ?? nowIso(),
+          };
+          set({ reminders: upsert(get().reminders, mapped) });
+        }
+      },
+
       addLead: (lead) => {
         const newLead: Lead = {
-          id: uid(),
+          id: realUuid(),
           org_id: "demo",
           owner_id: lead.owner_id ?? null,
           name: lead.name || "Unnamed",
@@ -381,6 +374,7 @@ export const useStore = create<StoreState>()(
           updated_at: nowIso(),
         };
         set({ leads: [newLead, ...get().leads] });
+        persistLead(newLead);
         get().logActivity({ kind: "lead_created", target_table: "leads", target_id: newLead.id, payload: { name: newLead.name } });
         return newLead;
       },
@@ -389,7 +383,7 @@ export const useStore = create<StoreState>()(
         const created = leads.map((l) => {
           const lead = { ...l };
           return {
-            id: uid(),
+            id: realUuid(),
             org_id: "demo",
             owner_id: lead.owner_id ?? null,
             name: lead.name || "Unnamed",
@@ -424,60 +418,65 @@ export const useStore = create<StoreState>()(
           } as Lead;
         });
         set({ leads: [...created, ...get().leads] });
+        persistLeadsBulk(created);
         get().logActivity({ kind: "leads_imported", payload: { count: created.length } });
         return created.length;
       },
 
       updateLead: (id, patch) => {
-        set({
-          leads: get().leads.map((l) => (l.id === id ? { ...l, ...patch, updated_at: nowIso() } : l)),
-        });
+        const next = get().leads.map((l) => (l.id === id ? { ...l, ...patch, updated_at: nowIso() } : l));
+        set({ leads: next });
+        const updated = next.find((l) => l.id === id);
+        if (updated) persistLead(updated);
       },
 
       deleteLead: (id) => {
+        const victim = get().leads.find((l) => l.id === id);
         set({
           leads: get().leads.filter((l) => l.id !== id),
           history: get().history.filter((h) => h.lead_id !== id),
         });
+        if (victim) persistLead(victim, "delete");
       },
 
       bulkUpdate: (ids, patch) => {
         const set2 = new Set(ids);
-        set({
-          leads: get().leads.map((l) => (set2.has(l.id) ? { ...l, ...patch, updated_at: nowIso() } : l)),
-        });
+        const next = get().leads.map((l) => (set2.has(l.id) ? { ...l, ...patch, updated_at: nowIso() } : l));
+        set({ leads: next });
+        next.filter((l) => set2.has(l.id)).forEach((l) => persistLead(l));
       },
       bulkDelete: (ids) => {
         const set2 = new Set(ids);
+        const victims = get().leads.filter((l) => set2.has(l.id));
         set({
           leads: get().leads.filter((l) => !set2.has(l.id)),
           history: get().history.filter((h) => !set2.has(h.lead_id)),
         });
+        victims.forEach((v) => persistLead(v, "delete"));
       },
 
       assignLead: (leadId, agentId, note) => {
         const actor = get().currentUserId;
         const lead = get().leads.find((l) => l.id === leadId);
         if (!lead) return;
-        set({
-          leads: get().leads.map((l) =>
-            l.id === leadId ? { ...l, owner_id: agentId, updated_at: nowIso() } : l
-          ),
-          history: [
-            {
-              id: uid("h-"),
-              lead_id: leadId,
-              org_id: "demo",
-              by_user: actor,
-              type: "assign",
-              disposition: null,
-              note: note ?? `Reassigned to ${agentId}`,
-              meta: { from: lead.owner_id, to: agentId },
-              created_at: nowIso(),
-            },
-            ...get().history,
-          ],
-        });
+        const nextLeads = get().leads.map((l) =>
+          l.id === leadId ? { ...l, owner_id: agentId, updated_at: nowIso() } : l
+        );
+        const assignHist: LeadHistory = {
+          id: realUuid(),
+          lead_id: leadId,
+          org_id: "demo",
+          by_user: actor,
+          type: "assign",
+          disposition: null,
+          note: note ?? `Reassigned to ${agentId}`,
+          meta: { from: lead.owner_id, to: agentId },
+          created_at: nowIso(),
+        };
+        set({ leads: nextLeads, history: [assignHist, ...get().history] });
+        const updated = nextLeads.find((l) => l.id === leadId);
+        if (updated) persistLead(updated);
+        persistHistory(assignHist);
         const agent = get().users.find((u) => u.id === agentId);
         get().pushNotification({
           user_id: agentId,
@@ -497,11 +496,11 @@ export const useStore = create<StoreState>()(
       assignLeadsBulk: (leadIds, agentId) => {
         const actor = get().currentUserId;
         const idSet = new Set(leadIds);
-        set({
-          leads: get().leads.map((l) =>
-            idSet.has(l.id) ? { ...l, owner_id: agentId, updated_at: nowIso() } : l
-          ),
-        });
+        const nextLeads = get().leads.map((l) =>
+          idSet.has(l.id) ? { ...l, owner_id: agentId, updated_at: nowIso() } : l
+        );
+        set({ leads: nextLeads });
+        persistLeadsBulk(nextLeads.filter((l) => idSet.has(l.id)));
         const agent = get().users.find((u) => u.id === agentId);
         get().pushNotification({
           user_id: agentId,
@@ -522,11 +521,11 @@ export const useStore = create<StoreState>()(
         leadIds.forEach((id, i) => {
           updates[id] = agentIds[i % agentIds.length];
         });
-        set({
-          leads: get().leads.map((l) =>
-            updates[l.id] ? { ...l, owner_id: updates[l.id], updated_at: nowIso() } : l
-          ),
-        });
+        const nextLeads = get().leads.map((l) =>
+          updates[l.id] ? { ...l, owner_id: updates[l.id], updated_at: nowIso() } : l
+        );
+        set({ leads: nextLeads });
+        persistLeadsBulk(nextLeads.filter((l) => updates[l.id]));
         // group notifications
         const buckets: Record<string, number> = {};
         Object.values(updates).forEach((aid) => { buckets[aid] = (buckets[aid] ?? 0) + 1; });
@@ -548,7 +547,7 @@ export const useStore = create<StoreState>()(
       addHistory: (entry) => {
         const actor = get().currentUserId;
         const h: LeadHistory = {
-          id: uid(),
+          id: realUuid(),
           lead_id: entry.lead_id,
           org_id: "demo",
           by_user: entry.by_user ?? actor,
@@ -558,19 +557,20 @@ export const useStore = create<StoreState>()(
           meta: entry.meta ?? {},
           created_at: nowIso(),
         };
-        set({
-          history: [h, ...get().history],
-          leads: get().leads.map((l) =>
-            l.id === entry.lead_id
-              ? {
-                  ...l,
-                  attempts: h.type === "call" ? l.attempts + 1 : l.attempts,
-                  last_contact_at: h.type === "call" ? h.created_at : l.last_contact_at,
-                  updated_at: nowIso(),
-                }
-              : l
-          ),
-        });
+        const nextLeads = get().leads.map((l) =>
+          l.id === entry.lead_id
+            ? {
+                ...l,
+                attempts: h.type === "call" ? l.attempts + 1 : l.attempts,
+                last_contact_at: h.type === "call" ? h.created_at : l.last_contact_at,
+                updated_at: nowIso(),
+              }
+            : l
+        );
+        set({ history: [h, ...get().history], leads: nextLeads });
+        persistHistory(h);
+        const updatedLead = nextLeads.find((l) => l.id === entry.lead_id);
+        if (updatedLead) persistLead(updatedLead);
         if (h.type === "call") {
           get().logActivity({
             kind: "call_logged",
@@ -678,7 +678,7 @@ export const useStore = create<StoreState>()(
 
       addProject: (p) => {
         const np: Project = {
-          id: uid(),
+          id: realUuid(),
           org_id: "demo",
           lead_id: p.lead_id ?? null,
           owner_id: p.owner_id ?? null,
@@ -692,17 +692,26 @@ export const useStore = create<StoreState>()(
           updated_at: nowIso(),
         };
         set({ projects: [np, ...get().projects] });
+        persistProject(np);
         get().logActivity({ kind: "project_created", target_table: "projects", target_id: np.id, payload: { name: np.name } });
         return np;
       },
-      updateProject: (id, patch) =>
-        set({ projects: get().projects.map((p) => (p.id === id ? { ...p, ...patch, updated_at: nowIso() } : p)) }),
-      deleteProject: (id) => set({ projects: get().projects.filter((p) => p.id !== id) }),
+      updateProject: (id, patch) => {
+        const next = get().projects.map((p) => (p.id === id ? { ...p, ...patch, updated_at: nowIso() } : p));
+        set({ projects: next });
+        const updated = next.find((p) => p.id === id);
+        if (updated) persistProject(updated);
+      },
+      deleteProject: (id) => {
+        const victim = get().projects.find((p) => p.id === id);
+        set({ projects: get().projects.filter((p) => p.id !== id) });
+        if (victim) persistProject(victim, "delete");
+      },
 
       addTask: (t) => {
         const actor = get().currentUserId;
         const nt: Task = {
-          id: uid(),
+          id: realUuid(),
           org_id: "demo",
           user_id: t.user_id ?? actor,
           assigned_by: t.assigned_by ?? actor,
@@ -716,6 +725,7 @@ export const useStore = create<StoreState>()(
           created_at: nowIso(),
         };
         set({ tasks: [nt, ...get().tasks] });
+        persistTask(nt);
         if (nt.user_id && nt.user_id !== actor) {
           get().pushNotification({
             user_id: nt.user_id,
@@ -733,11 +743,22 @@ export const useStore = create<StoreState>()(
         });
         return nt;
       },
-      updateTask: (id, patch) => set({ tasks: get().tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }),
-      deleteTask: (id) => set({ tasks: get().tasks.filter((t) => t.id !== id) }),
+      updateTask: (id, patch) => {
+        const next = get().tasks.map((t) => (t.id === id ? { ...t, ...patch } : t));
+        set({ tasks: next });
+        const updated = next.find((t) => t.id === id);
+        if (updated) persistTask(updated);
+      },
+      deleteTask: (id) => {
+        const victim = get().tasks.find((t) => t.id === id);
+        set({ tasks: get().tasks.filter((t) => t.id !== id) });
+        if (victim) persistTask(victim, "delete");
+      },
       assignTask: (taskId, agentId) => {
-        set({ tasks: get().tasks.map((t) => (t.id === taskId ? { ...t, user_id: agentId } : t)) });
-        const task = get().tasks.find((t) => t.id === taskId);
+        const next = get().tasks.map((t) => (t.id === taskId ? { ...t, user_id: agentId } : t));
+        set({ tasks: next });
+        const task = next.find((t) => t.id === taskId);
+        if (task) persistTask(task);
         if (task) {
           get().pushNotification({
             user_id: agentId,
@@ -752,7 +773,7 @@ export const useStore = create<StoreState>()(
       addReminder: (r) => {
         const actor = get().currentUserId;
         const nr: Reminder = {
-          id: uid("rem-"),
+          id: realUuid(),
           org_id: "demo",
           user_id: r.user_id,
           created_by: r.created_by ?? actor,
@@ -764,6 +785,7 @@ export const useStore = create<StoreState>()(
           created_at: nowIso(),
         };
         set({ reminders: [nr, ...get().reminders] });
+        persistReminder(nr);
         if (nr.user_id !== actor) {
           get().pushNotification({
             user_id: nr.user_id,
@@ -781,9 +803,17 @@ export const useStore = create<StoreState>()(
         });
         return nr;
       },
-      updateReminder: (id, patch) =>
-        set({ reminders: get().reminders.map((r) => (r.id === id ? { ...r, ...patch } : r)) }),
-      deleteReminder: (id) => set({ reminders: get().reminders.filter((r) => r.id !== id) }),
+      updateReminder: (id, patch) => {
+        const next = get().reminders.map((r) => (r.id === id ? { ...r, ...patch } : r));
+        set({ reminders: next });
+        const updated = next.find((r) => r.id === id);
+        if (updated) persistReminder(updated);
+      },
+      deleteReminder: (id) => {
+        const victim = get().reminders.find((r) => r.id === id);
+        set({ reminders: get().reminders.filter((r) => r.id !== id) });
+        if (victim) persistReminder(victim, "delete");
+      },
 
       createUpdateRequest: (r) => {
         const actor = get().currentUserId;

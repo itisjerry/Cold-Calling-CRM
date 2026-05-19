@@ -9,6 +9,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { LocalTime } from "@/components/leads/local-time";
 import { QuickLogModal } from "@/components/leads/quick-log-modal";
+import { CallButton } from "@/components/leads/call-button";
+import { CallActionsBar } from "@/components/leads/call-actions-bar";
 import { scoreLead } from "@/lib/scoring";
 import { cn, formatPhone, formatMoney, relativeTime, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
 import { callWindowState } from "@/lib/timezones";
@@ -48,6 +50,7 @@ export default function CallModePage() {
   const [currentId, setCurrentId] = React.useState<string | null>(null);
   const [quickOpen, setQuickOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
+  const [powerDialer, setPowerDialer] = React.useState(false);
 
   const queue = React.useMemo(() => {
     let xs = leads.filter((l) => !["Dead", "Not Interested"].includes(l.status));
@@ -206,18 +209,39 @@ export default function CallModePage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4 text-sm">
-                <div className="flex items-center gap-2 min-w-0"><Phone className="h-4 w-4 text-muted-foreground shrink-0" /><a href={`tel:${current.phone}`} className="hover:underline font-mono truncate">{formatPhone(current.phone)}</a></div>
+                <div className="flex items-center gap-2 min-w-0"><Phone className="h-4 w-4 text-muted-foreground shrink-0" /><span className="font-mono truncate">{formatPhone(current.phone)}</span></div>
                 <div className="flex items-center gap-2 min-w-0"><Mail className="h-4 w-4 text-muted-foreground shrink-0" /><a href={`mailto:${current.email}`} className="hover:underline truncate">{current.email}</a></div>
                 <div className="flex items-center gap-2 min-w-0"><Briefcase className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{current.service_interest}</span></div>
                 <div className="flex items-center gap-2 min-w-0"><Building className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{current.industry}</span></div>
               </div>
 
               <div className="flex gap-2 mt-4">
-                <Button className="flex-1 bg-gradient-to-r from-primary to-indigo-500" size="lg" onClick={() => setQuickOpen(true)}>
-                  <Phone className="h-4 w-4 mr-1.5" /> Log Attempt
-                </Button>
+                <CallButton
+                  phone={current.phone}
+                  leadId={current.id}
+                  size="lg"
+                  label="Call now"
+                  className="flex-1 bg-gradient-to-r from-primary to-indigo-500"
+                />
+                <Button variant="outline" size="lg" onClick={() => setQuickOpen(true)}>Log</Button>
                 <Button variant="outline" size="lg" onClick={goNext}>Next <ArrowRight className="h-4 w-4 ml-1" /></Button>
               </div>
+
+              <div className="mt-3">
+                <CallActionsBar lead={{ id: current.id, phone: current.phone }} isAdmin={isAdmin} />
+              </div>
+
+              <label className="mt-3 flex items-center gap-2 text-xs cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={powerDialer}
+                  onChange={(e) => setPowerDialer(e.target.checked)}
+                  className="h-3.5 w-3.5"
+                />
+                <span className="text-muted-foreground">
+                  Power dialer — auto-advance to the next lead 5s after logging an attempt
+                </span>
+              </label>
             </div>
 
             <div className="flex-1 overflow-y-auto p-5">
@@ -299,7 +323,17 @@ export default function CallModePage() {
         )}
       </Card>
 
-      <QuickLogModal open={quickOpen} onOpenChange={setQuickOpen} lead={current} />
+      <QuickLogModal
+        open={quickOpen}
+        onOpenChange={(o) => {
+          setQuickOpen(o);
+          // Power dialer: when the log modal closes (i.e., attempt logged), auto-advance.
+          if (!o && powerDialer) {
+            setTimeout(() => goNext(), 5000);
+          }
+        }}
+        lead={current}
+      />
     </div>
     </div>
   );

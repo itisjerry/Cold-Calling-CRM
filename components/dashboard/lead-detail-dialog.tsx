@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { LocalTime } from "@/components/leads/local-time";
+import { CallButton } from "@/components/leads/call-button";
 import { cn, formatPhone, formatMoney, initials, relativeTime, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
 import {
   Phone, Mail, MapPin, Building, Briefcase, ArrowRight, Star,
@@ -146,13 +147,12 @@ function LeadRow({
         {/* Contact row — clickable phone + email */}
         <div className="mt-3 flex items-center gap-2 flex-wrap text-xs">
           {lead.phone && (
-            <a
-              href={`tel:${lead.phone}`}
-              onClick={stop}
-              className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 hover:bg-primary/10 hover:text-primary px-2 py-1 font-mono transition-colors"
-            >
-              <Phone className="h-3 w-3" /> {formatPhone(lead.phone)}
-            </a>
+            <>
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 font-mono">
+                <Phone className="h-3 w-3" /> {formatPhone(lead.phone)}
+              </span>
+              <CallButton phone={lead.phone} leadId={lead.id} size="sm" variant="outline" label="Call" />
+            </>
           )}
           {lead.email && (
             <a

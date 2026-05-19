@@ -50,6 +50,7 @@ const ADMIN_NAV = [
     { href: "/admin/users",      label: "Users",           icon: UserCog },
     { href: "/admin/leads",      label: "All Leads",       icon: Users },
     { href: "/admin/projects",   label: "All Projects",    icon: Briefcase },
+    { href: "/admin/calls",      label: "Calls & SMS",     icon: Phone, live: true },
     { href: "/admin/activity",   label: "Activity",        icon: Activity },
     { href: "/admin/leaderboard",label: "Leaderboard",     icon: Trophy },
     { href: "/admin/reports",    label: "Reports",         icon: FileText },

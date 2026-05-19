@@ -7,6 +7,11 @@ import { BottomTabs } from "@/components/layout/bottom-tabs";
 import { AppFooter } from "@/components/layout/app-footer";
 import { NotificationListener } from "@/components/notification/notification-listener";
 import { SessionGuard } from "@/components/auth/session-guard";
+import { SupabaseSync } from "@/components/auth/supabase-sync";
+import { IncomingCallToast } from "@/components/leads/incoming-call-toast";
+import { SoftphonePanel } from "@/components/leads/softphone-panel";
+import { AgentPresenceBeacon } from "@/components/leads/agent-presence-beacon";
+import { NativeSoftphone } from "@/components/softphone/native-softphone";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -26,6 +31,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
         <BottomTabs />
         <NotificationListener />
+        <SupabaseSync />
+        <IncomingCallToast />
+        <SoftphonePanel />
+        <NativeSoftphone />
+        <AgentPresenceBeacon />
       </div>
     </SessionGuard>
   );

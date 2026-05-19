@@ -9,6 +9,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LocalTime } from "@/components/leads/local-time";
 import { QuickLogModal } from "@/components/leads/quick-log-modal";
+import { CallButton } from "@/components/leads/call-button";
+import { SmsThread } from "@/components/leads/sms-thread";
+import { RecordingPlayer } from "@/components/leads/recording-player";
+import { CallActionsBar } from "@/components/leads/call-actions-bar";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useRealtimeTable } from "@/lib/realtime";
 import { cn, formatPhone, formatMoney, relativeTime, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
 import { Phone, Mail, Building, MapPin, Briefcase, ArrowLeft, MessageSquare, Trash2, Star } from "lucide-react";
 import { toast } from "sonner";
@@ -25,6 +31,28 @@ export default function LeadDetailPage() {
   const lead = leads.find((l) => l.id === params.id);
   const [quickOpen, setQuickOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
+  const [calls, setCalls] = React.useState<any[]>([]);
+
+  // Pull Supabase calls for this lead + subscribe to realtime updates.
+  React.useEffect(() => {
+    if (!lead) return;
+    let cancel = false;
+    (async () => {
+      const supa = createSupabaseBrowserClient();
+      const { data } = await supa.from("calls").select("*").eq("lead_id", lead.id).order("started_at", { ascending: false }).limit(50);
+      if (!cancel) setCalls(data ?? []);
+    })();
+    return () => { cancel = true; };
+  }, [lead?.id]);
+
+  useRealtimeTable<any>("calls", (row) => {
+    if (!lead || row.lead_id !== lead.id) return;
+    setCalls((xs) => {
+      const i = xs.findIndex((c) => c.id === row.id);
+      if (i === -1) return [row, ...xs];
+      const copy = xs.slice(); copy[i] = row; return copy;
+    });
+  }, lead ? `lead_id=eq.${lead.id}` : undefined);
 
   if (!lead) {
     return (
@@ -79,7 +107,8 @@ export default function LeadDetailPage() {
               <div><div className="text-xs text-muted-foreground">Budget</div><div className="text-sm mt-1">{formatMoney(lead.budget)}</div></div>
             </div>
             <div className="flex gap-2 pt-3">
-              <Button className="flex-1" onClick={() => setQuickOpen(true)}><Phone className="h-4 w-4 mr-1.5" /> Log Call</Button>
+              <CallButton phone={lead.phone} leadId={lead.id} className="flex-1" label="Call" />
+              <Button variant="outline" onClick={() => setQuickOpen(true)}>Log</Button>
               <Button variant="outline" onClick={() => { if (confirm("Delete this lead?")) { deleteLead(lead.id); router.push("/leads"); }}}><Trash2 className="h-4 w-4" /></Button>
             </div>
           </CardContent>
@@ -95,6 +124,54 @@ export default function LeadDetailPage() {
               </div>
             </CardContent>
           </Card>
+
+          <Card>
+            <CardHeader className="pb-3"><CardTitle className="text-base">In-call tools</CardTitle></CardHeader>
+            <CardContent>
+              <CallActionsBar lead={{ id: lead.id, phone: lead.phone }} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3"><CardTitle className="text-base">SMS</CardTitle></CardHeader>
+            <CardContent>
+              <SmsThread leadId={lead.id} leadPhone={lead.phone} />
+            </CardContent>
+          </Card>
+
+          {calls.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3"><CardTitle className="text-base">Calls & recordings</CardTitle></CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  {calls.map((c) => (
+                    <div key={c.id} className="flex flex-col gap-1.5 rounded-md border p-2.5">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className={cn("h-2 w-2 rounded-full",
+                          c.status === "answered" || c.status === "ended" ? "bg-emerald-500"
+                          : c.status === "missed" ? "bg-rose-500"
+                          : "bg-amber-500"
+                        )} />
+                        <span className="font-medium capitalize">{c.direction} · {c.status ?? "unknown"}</span>
+                        <span className="text-muted-foreground ml-auto">{relativeTime(c.started_at ?? c.created_at)}</span>
+                      </div>
+                      {c.duration_seconds ? (
+                        <div className="text-[11px] text-muted-foreground font-mono">
+                          {Math.floor(c.duration_seconds / 60)}m {c.duration_seconds % 60}s
+                        </div>
+                      ) : null}
+                      {c.recording_url && <RecordingPlayer url={c.recording_url} durationSec={c.duration_seconds} />}
+                      {c.ai_summary && (
+                        <div className="text-[11px] bg-muted/40 rounded p-2 mt-1">
+                          <span className="font-semibold">AI:</span> {c.ai_summary}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="pb-3"><CardTitle className="text-base">Activity Timeline</CardTitle></CardHeader>
