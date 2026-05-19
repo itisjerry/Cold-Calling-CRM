@@ -1,6 +1,6 @@
 # Helio CRM — Calling Command Center
 
-A state-of-the-art outbound calling CRM purpose-built for a web/design agency cold-calling team. Timezone-aware queue, one-click dispositions, smart follow-up rhythm, and a clean handoff from qualified lead to active project.
+A state-of-the-art outbound calling CRM purpose-built for a web/design agency cold-calling team. Timezone-aware queue, one-click dispositions, smart follow-up rhythm, CloudTalk-powered click-to-call + SMS + recordings + AI auto-disposition, and a clean handoff from qualified lead to active project.
 
 ## ✨ What's new — Admin/Agent + Branded Reports release
 
