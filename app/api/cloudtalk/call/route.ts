@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
-import { clickToCall, defaultAgentId, isCloudTalkConfigured } from "@/lib/cloudtalk";
+import { clickToCall, defaultAgentId, isCloudTalkConfigured, toE164 } from "@/lib/cloudtalk";
 
 export const runtime = "nodejs";
 
@@ -23,6 +23,14 @@ export async function POST(req: Request) {
   const { lead_id, phone } = payload;
   if (!phone) {
     return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
+  }
+
+  const e164 = toE164(phone, process.env.CLOUDTALK_DEFAULT_COUNTRY_CODE || "1");
+  if (!e164) {
+    return NextResponse.json(
+      { ok: false, error: `Phone "${phone}" couldn't be parsed into E.164. Edit the lead's phone to include country code (e.g. +15551234567).` },
+      { status: 400 },
+    );
   }
 
   const supa = createSupabaseServerClient();
@@ -47,7 +55,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const result = await clickToCall(agentId, phone);
+    const result = await clickToCall(agentId, e164);
     const callUuid = result?.responseData?.call_uuid ?? null;
 
     // Best-effort: write a `calls` row immediately so the UI reacts. The webhook
@@ -62,7 +70,7 @@ export async function POST(req: Request) {
           cloudtalk_call_uuid: callUuid ?? undefined,
           cloudtalk_agent_id: agentId,
           direction: "outbound",
-          to_number: phone,
+          to_number: e164,
           status: "dialing",
           started_at: new Date().toISOString(),
         },
@@ -72,8 +80,19 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, call_uuid: callUuid, agent_id: agentId });
   } catch (err: any) {
+    // Translate CloudTalk's terse codes into something an agent can act on.
+    const status = err?.status as number | undefined;
+    const raw = err?.message ?? "CloudTalk request failed";
+    let hint = raw;
+    if (status === 401) {
+      hint = "CloudTalk auth failed — check CLOUDTALK_API_KEY_ID / CLOUDTALK_API_SECRET on the server.";
+    } else if (status === 403) {
+      hint = `CloudTalk refused the call (403). Most likely causes: (1) the agent (id ${agentId}) isn't logged into the CloudTalk Phone or isn't allowed to dial this number, (2) the lead's number isn't reachable on your plan, or (3) the agent has no outbound number assigned. Open phone.cloudtalk.io, sign in as the mapped agent, and retry.`;
+    } else if (status === 404) {
+      hint = `CloudTalk agent ${agentId} not found. Map a valid agent id in admin or set CLOUDTALK_DEFAULT_AGENT_ID.`;
+    }
     return NextResponse.json(
-      { ok: false, error: err?.message ?? "CloudTalk request failed", status: err?.status },
+      { ok: false, error: hint, status, raw },
       { status: 502 },
     );
   }

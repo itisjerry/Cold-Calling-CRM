@@ -23,6 +23,23 @@ export function defaultAgentId(): string | null {
   return process.env.CLOUDTALK_DEFAULT_AGENT_ID || null;
 }
 
+// CloudTalk requires E.164 ("+<country><subscriber>"). 10-digit US numbers,
+// "(555) 123-4567", "555.123.4567", and "+1 555 123 4567" all need to collapse
+// to "+15551234567" before /calls/create.json — otherwise the API returns 403.
+export function toE164(raw: string, defaultCountry = "1"): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const hasPlus = trimmed.startsWith("+");
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits) return null;
+  if (hasPlus) return `+${digits}`;
+  if (digits.length === 10) return `+${defaultCountry}${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  // International number entered without a "+". Trust as-is.
+  if (digits.length >= 8 && digits.length <= 15) return `+${digits}`;
+  return null;
+}
+
 type CloudTalkError = { status: number; message: string };
 
 async function ctRequest<T>(path: string, init?: RequestInit): Promise<T> {
