@@ -5,6 +5,6 @@
   "devCommand": "next dev",
   "installCommand": "npm install",
   "crons": [
-    { "path": "/api/cloudtalk/poll", "schedule": "* * * * *" }
+    { "path": "/api/cloudtalk/poll", "schedule": "0 9 * * *" }
   ]
 }
