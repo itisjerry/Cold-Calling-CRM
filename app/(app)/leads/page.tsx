@@ -351,7 +351,7 @@ export default function LeadsPage() {
                         )}
                       </td>
                     )}
-                    <td className="p-3 hidden lg:table-cell"><LocalTime timezone={l.timezone} city={l.city} state={l.state} /></td>
+                    <td className="p-3 hidden lg:table-cell"><LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} /></td>
                     <td className="p-3"><span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs font-medium", STATUS_COLORS[l.status])}>{l.status}</span></td>
                     <td className="p-3 hidden sm:table-cell">
                       <span className={cn("inline-flex rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase",

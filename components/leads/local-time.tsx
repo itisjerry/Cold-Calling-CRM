@@ -1,25 +1,29 @@
 "use client";
 import * as React from "react";
-import { localTime, callWindowState, tzAbbreviation } from "@/lib/timezones";
+import { localTime, callWindowState, tzAbbreviation, resolveTimezone } from "@/lib/timezones";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Clock } from "lucide-react";
 
-interface Props { timezone?: string | null; city?: string | null; state?: string | null; compact?: boolean; }
+interface Props { timezone?: string | null; city?: string | null; state?: string | null; country?: string | null; compact?: boolean; }
 
-export function LocalTime({ timezone, city, state, compact }: Props) {
+export function LocalTime({ timezone, city, state, country, compact }: Props) {
   const settings = useStore((s) => s.settings);
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(id);
   }, []);
-  const time = localTime(timezone, now);
-  const tz = tzAbbreviation(timezone, now);
-  const win = callWindowState(timezone, settings.call_window_start, settings.call_window_end);
+  // Fall back to a city/state/country lookup when the lead's timezone column
+  // wasn't populated at insert time (older imports). Means the tz pill shows
+  // immediately without a DB backfill blocking the UI.
+  const effectiveTz = timezone || ((city || country) ? resolveTimezone(city, state, country) : null);
+  const time = localTime(effectiveTz, now);
+  const tz = tzAbbreviation(effectiveTz, now);
+  const win = callWindowState(effectiveTz, settings.call_window_start, settings.call_window_end);
   const dot = win === "in" ? "bg-emerald-500" : win === "edge" ? "bg-amber-500" : "bg-red-500";
   const label = win === "in" ? "In window" : win === "edge" ? "Edge" : "Off-hours";
-  const tzTitle = timezone ? `${timezone}${tz ? ` (${tz})` : ""} — ${label}` : label;
+  const tzTitle = effectiveTz ? `${effectiveTz}${tz ? ` (${tz})` : ""} — ${label}` : label;
 
   if (compact) {
     return (

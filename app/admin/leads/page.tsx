@@ -12,9 +12,14 @@ import { useStore } from "@/lib/store";
 import { cn, initials, relativeTime, daysSince, formatPhone, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
 import { scoreLead } from "@/lib/scoring";
 import { LocalTime } from "@/components/leads/local-time";
-import { Search, UserPlus, Users, Flame, PhoneOff, LayoutList, LayoutGrid, Snowflake, Thermometer } from "lucide-react";
+import {
+  Search, UserPlus, Users, Flame, PhoneOff, LayoutList, LayoutGrid, Snowflake, Thermometer,
+  Trash2, Download, Sparkles, Tag, X as XIcon,
+} from "lucide-react";
 import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
 import { EditLeadPhoneInline } from "@/components/admin/edit-lead-phone-inline";
+import Papa from "papaparse";
+import { toast } from "sonner";
 
 type ViewMode = "admin" | "agent";
 
@@ -41,6 +46,22 @@ export default function AdminAllLeadsPage() {
   const [selected, setSelected] = React.useState<string[]>([]);
   const [pushOpen, setPushOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<ViewMode>("admin");
+  const bulkUpdate = useStore((s) => s.bulkUpdate);
+  const bulkDelete = useStore((s) => s.bulkDelete);
+  const unassign = (ids: string[]) => bulkUpdate(ids, { owner_id: null });
+
+  const exportCsv = () => {
+    const rows = (selected.length ? leads.filter((l) => selected.includes(l.id)) : filtered);
+    const csv = Papa.unparse(rows.map(({ ...l }) => l));
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `helio-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} leads`);
+  };
 
   const noPhoneCount = React.useMemo(() => leads.filter((l) => !l.phone?.trim()).length, [leads]);
 
@@ -83,7 +104,7 @@ export default function AdminAllLeadsPage() {
             {leads.length} total · {filtered.length} shown · {selected.length} selected
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* View toggle */}
           <div className="flex items-center rounded-md border overflow-hidden">
             <button
@@ -111,11 +132,56 @@ export default function AdminAllLeadsPage() {
               Agent view
             </button>
           </div>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admin/leads/import-smart"><Sparkles className="h-4 w-4 mr-1.5" /> Smart import</Link>
+          </Button>
+          <Button size="sm" variant="outline" onClick={exportCsv}>
+            <Download className="h-4 w-4 mr-1.5" /> Export {selected.length > 0 ? `(${selected.length})` : "all"}
+          </Button>
           <Button size="sm" disabled={selected.length === 0} onClick={() => setPushOpen(true)}>
             <UserPlus className="h-4 w-4 mr-1.5" /> Push to agent{selected.length > 1 ? "s" : ""} ({selected.length})
           </Button>
         </div>
       </div>
+
+      {/* Admin powers bar — surfaces what you can do here */}
+      {selected.length > 0 && (
+        <div className="rounded-md border bg-primary/5 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium text-foreground">
+            {selected.length} selected
+          </span>
+          <span className="text-muted-foreground">— admin actions:</span>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { temperature: "Hot" }); toast.success(`Marked ${selected.length} as Hot`); }}>
+            <Flame className="h-3 w-3 mr-1 text-red-500" /> Mark Hot
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { temperature: "Warm" }); toast.success(`Marked ${selected.length} as Warm`); }}>
+            <Thermometer className="h-3 w-3 mr-1 text-amber-500" /> Mark Warm
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { temperature: "Cold" }); toast.success(`Marked ${selected.length} as Cold`); }}>
+            <Snowflake className="h-3 w-3 mr-1 text-sky-500" /> Mark Cold
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { status: "Follow-up" as any }); toast.success(`Moved ${selected.length} to Follow-up`); }}>
+            <Tag className="h-3 w-3 mr-1" /> Mark Follow-up
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { unassign(selected); setSelected([]); toast.success(`Unassigned ${selected.length} leads`); }}>
+            <XIcon className="h-3 w-3 mr-1" /> Unassign
+          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:text-destructive" onClick={() => {
+              if (confirm(`Delete ${selected.length} leads? This can't be undone.`)) {
+                bulkDelete(selected);
+                setSelected([]);
+                toast.success("Deleted");
+              }
+            }}>
+              <Trash2 className="h-3 w-3 mr-1" /> Delete
+            </Button>
+            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setSelected([])}>
+              Clear
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Card>
         <div className="flex flex-wrap items-center gap-2 p-3 border-b">
@@ -237,7 +303,7 @@ export default function AdminAllLeadsPage() {
                         <EditLeadPhoneInline leadId={l.id} currentPhone={l.phone} />
                       </td>
                       <td className="p-3">
-                        <LocalTime timezone={l.timezone} city={l.city} state={l.state} />
+                        <LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} />
                       </td>
                       <td className="p-3"><Badge variant="outline">{l.status}</Badge></td>
                       <td className="p-3">
@@ -314,7 +380,7 @@ export default function AdminAllLeadsPage() {
                         )}
                       </td>
                       <td className="p-3">
-                        <LocalTime timezone={l.timezone} city={l.city} state={l.state} />
+                        <LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} />
                       </td>
                       <td className="p-3">
                         <span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs font-medium", STATUS_COLORS[l.status])}>

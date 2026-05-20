@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
+import { resolveTimezone } from "@/lib/timezones";
 
 export const runtime = "nodejs";
 
@@ -90,6 +91,7 @@ export async function POST(req: Request) {
       city: l.city ?? null,
       state: l.state ?? null,
       country: l.country ?? null,
+      timezone: resolveTimezone(l.city, l.state, l.country),
       industry: l.industry ?? null,
       service_interest: l.service_interest ?? null,
       source: l.source ?? null,
