@@ -148,9 +148,9 @@ export default function LeadsPage() {
             <>
               <Button variant="outline" size="sm" asChild><Link href="/import"><Upload className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Import</span></Link></Button>
               <Button variant="outline" size="sm" onClick={exportCSV}><Download className="h-4 w-4 sm:mr-1.5" /><span className="hidden sm:inline">Export</span></Button>
+              <Button size="sm" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4 mr-1.5" />Add Lead</Button>
             </>
           )}
-          <Button size="sm" onClick={() => setAddOpen(true)}><Plus className="h-4 w-4 mr-1.5" />Add Lead</Button>
         </div>
       </div>
 
@@ -409,7 +409,7 @@ export default function LeadsPage() {
         </div>
       )}
 
-      <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />
+      {isAdmin && <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />}
       <QuickLogModal open={!!quickLead} onOpenChange={(o) => !o && setQuickLead(null)} lead={quickLead} />
       <PushLeadDialog open={pushOpen} onOpenChange={setPushOpen} leadIds={[...selected]} />
     </div>

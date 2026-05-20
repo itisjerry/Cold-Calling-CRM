@@ -12,11 +12,13 @@ import { Sidebar } from "./sidebar";
 import { AddLeadDialog } from "@/components/leads/add-lead-dialog";
 import { NotificationBell } from "./notification-bell";
 import { UserSwitcher } from "./user-switcher";
+import { useIsAdmin } from "@/lib/store";
 
 export function Topbar() {
   const router = useRouter();
   const pathname = usePathname();
   const { setTheme, resolvedTheme } = useTheme();
+  const isAdmin = useIsAdmin();
   const [cmdOpen, setCmdOpen] = React.useState(false);
   const [addOpen, setAddOpen] = React.useState(false);
   const [navOpen, setNavOpen] = React.useState(false);
@@ -97,9 +99,11 @@ export function Topbar() {
         </button>
 
         <div className="flex items-center gap-1 sm:gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)} className="hidden sm:inline-flex">
-            <Plus className="h-4 w-4 mr-1" /> Quick add
-          </Button>
+          {isAdmin && (
+            <Button variant="ghost" size="sm" onClick={() => setAddOpen(true)} className="hidden sm:inline-flex">
+              <Plus className="h-4 w-4 mr-1" /> Quick add
+            </Button>
+          )}
           <Button
             size="sm"
             onClick={() => router.push("/call-mode")}
@@ -125,7 +129,7 @@ export function Topbar() {
       </motion.header>
 
       <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
-      <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />
+      {isAdmin && <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />}
     </>
   );
 }
