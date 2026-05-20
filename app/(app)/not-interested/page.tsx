@@ -59,12 +59,14 @@ export default function NotInterestedPage() {
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search reasons, names…" className="pl-9" />
           </div>
-          <Segmented<Scope>
-            value={scope}
-            onChange={setScope}
-            options={isAdmin ? [{ value: "mine", label: "Mine" }, { value: "all", label: "All" }] : [{ value: "mine", label: "Mine" }]}
-            id="ni-scope"
-          />
+          {isAdmin && (
+            <Segmented<Scope>
+              value={scope}
+              onChange={setScope}
+              options={[{ value: "mine", label: "Mine" }, { value: "all", label: "All" }]}
+              id="ni-scope"
+            />
+          )}
         </div>
       </Card>
 

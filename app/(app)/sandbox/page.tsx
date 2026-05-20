@@ -62,12 +62,14 @@ export default function SandboxPage() {
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search sandbox…" className="pl-9" />
           </div>
-          <Segmented<Scope>
-            value={scope}
-            onChange={setScope}
-            options={isAdmin ? [{ value: "mine", label: "Mine" }, { value: "all", label: "All" }] : [{ value: "mine", label: "Mine" }]}
-            id="sandbox-scope"
-          />
+          {isAdmin && (
+            <Segmented<Scope>
+              value={scope}
+              onChange={setScope}
+              options={[{ value: "mine", label: "Mine" }, { value: "all", label: "All" }]}
+              id="sandbox-scope"
+            />
+          )}
         </div>
       </Card>
 
