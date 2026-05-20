@@ -162,6 +162,23 @@ export function localTime(timezone?: string | null, d = new Date()): string {
   }
 }
 
+// Short abbreviation for the timezone at the given instant — "EST", "EDT",
+// "PST", "PDT", "CET", etc. Falls back to a GMT offset like "GMT+5:30" when
+// the host's Intl data doesn't have a friendly short name (rare).
+export function tzAbbreviation(timezone?: string | null, d = new Date()): string {
+  if (!timezone) return "";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone,
+      hour: "numeric",
+      timeZoneName: "short",
+    }).formatToParts(d);
+    return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function localDayHour(timezone?: string | null, d = new Date()): { hour: number; day: number } {
   if (!timezone) return { hour: d.getHours(), day: d.getDay() };
   try {
