@@ -41,6 +41,17 @@ const PRIORITY_COLORS: Record<string, string> = {
   low:    "bg-slate-500/10 text-slate-600 border-slate-300",
 };
 
+// Last-resort review reason when the AI flagged a row but didn't say why.
+// Looks at what's actually missing on the row so the admin still gets a hint.
+function autoReviewReason(l: PreviewLead): string {
+  const missing: string[] = [];
+  if (!l.name?.trim() || l.name.trim().length < 2) missing.push("name");
+  if (!l.phone?.trim() && !l.email?.trim()) missing.push("phone or email");
+  if (!l.company?.trim()) missing.push("company");
+  if (missing.length) return `Missing ${missing.join(", ")} — confirm before importing.`;
+  return "Row was ambiguous — sanity-check the fields before importing.";
+}
+
 export default function SmartImportPage() {
   const router = useRouter();
   const isAdmin = useIsAdmin();
@@ -195,12 +206,17 @@ export default function SmartImportPage() {
                     l._duplicate && "bg-rose-500/5 opacity-60",
                     l.needs_review && !l._duplicate && "bg-amber-500/5",
                   )}>
-                    <td className="p-2.5 whitespace-nowrap">
+                    <td className="p-2.5 whitespace-nowrap align-top max-w-[200px]">
                       {l._duplicate && <Badge variant="outline" className="border-rose-500/40 text-rose-600">Duplicate</Badge>}
                       {!l._duplicate && l.needs_review && (
-                        <Badge variant="outline" className="border-amber-500/40 text-amber-600" title={l.review_reason ?? "Needs review"}>
-                          <AlertTriangle className="h-3 w-3 mr-1" />Review
-                        </Badge>
+                        <>
+                          <Badge variant="outline" className="border-amber-500/40 text-amber-600">
+                            <AlertTriangle className="h-3 w-3 mr-1" />Review
+                          </Badge>
+                          <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 whitespace-normal leading-snug italic">
+                            {l.review_reason || autoReviewReason(l)}
+                          </div>
+                        </>
                       )}
                       {!l._duplicate && !l.needs_review && <span className="text-xs text-emerald-600">✓ Ready</span>}
                     </td>

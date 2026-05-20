@@ -30,7 +30,7 @@ extract every distinct lead you can identify and output STRICT JSON:
       "temperature": "Hot" | "Warm" | "Cold",            // infer from interest level
       "tags": string[],                  // optional free-form tags you noticed
       "needs_review": boolean,           // true if the row was incomplete / ambiguous so the admin should sanity-check
-      "review_reason": string | null     // short reason when needs_review=true
+      "review_reason": string | null     // REQUIRED whenever needs_review=true (one short sentence — what's missing or unclear, e.g. "No phone or email — only a name", "Company unclear — could be 'Acme Corp' or 'Acme'", "Phone format invalid")
     }
   ]
 }
