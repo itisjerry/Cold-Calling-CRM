@@ -195,6 +195,7 @@ export default function AdminAllLeadsPage() {
                   <th className="text-left p-3 font-medium">Lead</th>
                   <th className="text-left p-3 font-medium">Owner</th>
                   <th className="text-left p-3 font-medium">Phone</th>
+                  <th className="text-left p-3 font-medium">Local time</th>
                   <th className="text-left p-3 font-medium">Status</th>
                   <th className="text-left p-3 font-medium">Temp</th>
                   <th className="text-left p-3 font-medium">Attempts</th>
@@ -235,6 +236,9 @@ export default function AdminAllLeadsPage() {
                       <td className="p-3 text-xs">
                         <EditLeadPhoneInline leadId={l.id} currentPhone={l.phone} />
                       </td>
+                      <td className="p-3">
+                        <LocalTime timezone={l.timezone} city={l.city} state={l.state} />
+                      </td>
                       <td className="p-3"><Badge variant="outline">{l.status}</Badge></td>
                       <td className="p-3">
                         <Badge variant="outline" className={cn(
@@ -251,7 +255,7 @@ export default function AdminAllLeadsPage() {
                   );
                 })}
                 {filtered.length > 200 && (
-                  <tr><td colSpan={8} className="p-3 text-center text-xs text-muted-foreground">Showing first 200 of {filtered.length} matches.</td></tr>
+                  <tr><td colSpan={9} className="p-3 text-center text-xs text-muted-foreground">Showing first 200 of {filtered.length} matches.</td></tr>
                 )}
               </tbody>
             </table>
