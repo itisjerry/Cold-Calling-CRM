@@ -185,7 +185,9 @@ export default function LeadsPage() {
                 <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, company, city, phone…" className="pl-9" />
               </div>
 
-              <Segmented<Scope> value={scope} onChange={(v) => setScope(v)} options={scopeOptions} id="leads-scope" />
+              {isAdmin && (
+                <Segmented<Scope> value={scope} onChange={(v) => setScope(v)} options={scopeOptions} id="leads-scope" />
+              )}
 
               <DateRangeChip value={range} onChange={setRange} />
 
