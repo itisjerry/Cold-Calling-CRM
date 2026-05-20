@@ -59,8 +59,11 @@ export default function LeadsPage() {
     // Agents NEVER see a lead without a phone. Numberless leads stay in admin's
     // queue until admin fills in a number and pushes them.
     if (!isAdmin) xs = xs.filter((l) => !!l.phone?.trim());
-    // scope by owner
-    if (scope === "mine") xs = xs.filter((l) => l.owner_id === me?.id);
+    // Hard-isolate non-admins to their own leads — no matter what the scope
+    // picker says. Defense in depth alongside RLS.
+    if (!isAdmin) {
+      xs = xs.filter((l) => l.owner_id === me?.id);
+    } else if (scope === "mine") xs = xs.filter((l) => l.owner_id === me?.id);
     else if (scope === "unassigned") xs = xs.filter((l) => !l.owner_id);
     else if (scope !== "all") xs = xs.filter((l) => l.owner_id === scope);
 
@@ -162,11 +165,17 @@ export default function LeadsPage() {
           (attF !== "all" ? 1 : 0) +
           (dispF !== "all" ? 1 : 0);
 
-        const scopeOptions: { value: Scope; label: string }[] = [
-          { value: "mine", label: "Mine" },
-          ...(isAdmin ? [{ value: "all" as Scope, label: "All" }] : []),
-          { value: "unassigned", label: "Unassigned" },
-        ];
+        // Agents only ever see their own leads — no "Unassigned" or "All".
+        // The scope picker is just a no-op for them; we keep it visible so the
+        // UI shape stays consistent across roles, but only the "Mine" option
+        // is offered. Admin still gets the full picker.
+        const scopeOptions: { value: Scope; label: string }[] = isAdmin
+          ? [
+              { value: "mine", label: "Mine" },
+              { value: "all", label: "All" },
+              { value: "unassigned", label: "Unassigned" },
+            ]
+          : [{ value: "mine", label: "Mine" }];
 
         return (
           <Card className="p-3">
