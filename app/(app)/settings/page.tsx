@@ -1,15 +1,19 @@
 "use client";
 import * as React from "react";
-import { useStore } from "@/lib/store";
+import { useTheme } from "next-themes";
+import { useRouter } from "next/navigation";
+import { useStore, useIsAdmin, useCurrentUser } from "@/lib/store";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-import { Trash2, Plus, X, Upload, ImageIcon } from "lucide-react";
+import { Trash2, Plus, X, Upload, ImageIcon, Volume2, VolumeX, Moon, Sun, LogOut, User, Bell } from "lucide-react";
+import { isSoundOn, setSoundOn, playChime } from "@/lib/sound";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import { initials } from "@/lib/utils";
 
 export default function SettingsPage() {
   const settings = useStore((s) => s.settings);
@@ -17,6 +21,36 @@ export default function SettingsPage() {
   const updateBranding = useStore((s) => s.updateBranding);
   const loadSample = useStore((s) => s.loadSampleData);
   const wipe = useStore((s) => s.wipe);
+  const isAdmin = useIsAdmin();
+  const currentUser = useCurrentUser();
+  const router = useRouter();
+  const { theme, setTheme, resolvedTheme } = useTheme();
+
+  // Agent preference state — sound on/off, browser notifications.
+  const [sound, setSound] = React.useState(true);
+  const [notifPerm, setNotifPerm] = React.useState<NotificationPermission | "unsupported">("default");
+  React.useEffect(() => {
+    setSound(isSoundOn());
+    if (typeof Notification === "undefined") setNotifPerm("unsupported");
+    else setNotifPerm(Notification.permission);
+  }, []);
+  const toggleSound = (v: boolean) => {
+    setSound(v);
+    setSoundOn(v);
+    if (v) playChime("success");
+  };
+  const requestNotifs = async () => {
+    if (typeof Notification === "undefined") return;
+    const p = await Notification.requestPermission();
+    setNotifPerm(p);
+    if (p === "granted") toast.success("Notifications enabled");
+    else if (p === "denied") toast.error("Notifications blocked — change in your browser settings");
+  };
+  const signOut = async () => {
+    const supa = createSupabaseBrowserClient();
+    await supa.auth.signOut();
+    router.replace("/login");
+  };
 
   const [local, setLocal] = React.useState(settings);
   React.useEffect(() => setLocal(settings), [settings]);
@@ -60,6 +94,106 @@ export default function SettingsPage() {
     };
     reader.readAsDataURL(file);
   };
+
+  // Agents get a focused Preferences panel — personal stuff only.
+  // Org-wide configuration (scoring, branding, dispositions, data wipe) is
+  // admin-only because those settings affect everyone.
+  if (!isAdmin) {
+    return (
+      <div className="space-y-4 max-w-2xl">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Preferences</h1>
+          <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">Your personal settings for this device.</p>
+        </div>
+
+        <Card>
+          <CardHeader className="pb-3"><CardTitle className="text-base flex items-center gap-2"><User className="h-4 w-4" /> Profile</CardTitle></CardHeader>
+          <div className="p-5 pt-0 flex items-center gap-4">
+            {currentUser ? (
+              <span
+                className="h-12 w-12 rounded-full flex items-center justify-center text-sm font-semibold text-white shadow-elevation-1"
+                style={{ background: currentUser.avatar_color }}
+              >
+                {initials(currentUser.full_name)}
+              </span>
+            ) : null}
+            <div className="flex-1 min-w-0">
+              <div className="font-medium truncate">{currentUser?.full_name ?? "—"}</div>
+              <div className="text-xs text-muted-foreground truncate">{currentUser?.email}</div>
+              <div className="text-[11px] text-muted-foreground mt-0.5 capitalize">Role: {currentUser?.role ?? "caller"}</div>
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3"><CardTitle className="text-base flex items-center gap-2"><Bell className="h-4 w-4" /> Notifications & sound</CardTitle></CardHeader>
+          <div className="p-5 pt-0 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label className="flex items-center gap-2">
+                  {sound ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4 text-muted-foreground" />}
+                  In-app chimes
+                </Label>
+                <p className="text-xs text-muted-foreground mt-0.5">Soft pings for new leads, reminders, and missed calls.</p>
+              </div>
+              <Switch checked={sound} onCheckedChange={toggleSound} />
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t">
+              <div>
+                <Label>Browser notifications</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {notifPerm === "granted" && "Enabled — you'll get desktop alerts for new pushes."}
+                  {notifPerm === "denied" && "Blocked. Change this in your browser's site settings."}
+                  {notifPerm === "default" && "Off — click Enable to allow desktop alerts."}
+                  {notifPerm === "unsupported" && "Your browser doesn't support notifications."}
+                </p>
+              </div>
+              {notifPerm === "default" && <Button size="sm" variant="outline" onClick={requestNotifs}>Enable</Button>}
+              {notifPerm === "granted" && <span className="text-xs font-medium text-emerald-600">Enabled</span>}
+              {notifPerm === "denied" && <span className="text-xs font-medium text-muted-foreground">Blocked</span>}
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3"><CardTitle className="text-base flex items-center gap-2">
+            {resolvedTheme === "dark" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            Appearance
+          </CardTitle></CardHeader>
+          <div className="p-5 pt-0">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label>Theme</Label>
+                <p className="text-xs text-muted-foreground mt-0.5">Light, dark, or follow your system.</p>
+              </div>
+              <div className="inline-flex rounded-md border p-0.5 text-xs">
+                {(["light", "dark", "system"] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setTheme(t)}
+                    className={`px-3 py-1.5 rounded capitalize transition-colors ${theme === t ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3"><CardTitle className="text-base">Account</CardTitle></CardHeader>
+          <div className="p-5 pt-0">
+            <p className="text-xs text-muted-foreground mb-3">
+              Org-wide settings (calling window, scoring weights, branding, dispositions) are managed by your admin.
+            </p>
+            <Button variant="outline" onClick={signOut}><LogOut className="h-4 w-4 mr-1.5" /> Sign out</Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 max-w-4xl">
