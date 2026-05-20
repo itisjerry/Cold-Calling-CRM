@@ -307,6 +307,7 @@ export default function LeadsPage() {
                 {isAdmin && <th className="p-3 text-left font-medium hidden md:table-cell">Owner</th>}
                 <th className="p-3 text-left font-medium hidden lg:table-cell">Location · Local Time</th>
                 <th className="p-3 text-left font-medium">Status</th>
+                <th className="p-3 text-left font-medium hidden sm:table-cell">Priority</th>
                 <th className="p-3 text-left font-medium hidden sm:table-cell">Temp</th>
                 <th className="p-3 text-left font-medium hidden lg:table-cell">Score</th>
                 <th className="p-3 text-left font-medium hidden lg:table-cell">Attempts</th>
@@ -316,8 +317,8 @@ export default function LeadsPage() {
             </thead>
             <tbody>
               {filtered.length === 0 && (
-                <tr><td colSpan={11} className="p-10 text-center text-muted-foreground">
-                  No leads match. Try clearing filters or <Link className="text-primary hover:underline" href="/import">importing a CSV</Link>.
+                <tr><td colSpan={12} className="p-10 text-center text-muted-foreground">
+                  No leads match. {isAdmin ? <>Try clearing filters or <Link className="text-primary hover:underline" href="/admin/leads/import-smart">running a smart import</Link>.</> : "Try clearing filters."}
                 </td></tr>
               )}
               {filtered.map((l) => {
@@ -347,6 +348,14 @@ export default function LeadsPage() {
                     )}
                     <td className="p-3 hidden lg:table-cell"><LocalTime timezone={l.timezone} city={l.city} state={l.state} /></td>
                     <td className="p-3"><span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs font-medium", STATUS_COLORS[l.status])}>{l.status}</span></td>
+                    <td className="p-3 hidden sm:table-cell">
+                      <span className={cn("inline-flex rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase",
+                        l.priority === "urgent" && "bg-rose-500/15 text-rose-700 border-rose-500/30",
+                        l.priority === "high"   && "bg-amber-500/15 text-amber-700 border-amber-500/30",
+                        l.priority === "normal" && "bg-zinc-500/10 text-zinc-700 border-zinc-300",
+                        l.priority === "low"    && "bg-slate-500/10 text-slate-600 border-slate-300",
+                      )}>{l.priority}</span>
+                    </td>
                     <td className="p-3 hidden sm:table-cell"><span className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium", TEMP_COLORS[l.temperature])}>
                       {l.temperature === "Hot" ? <Flame className="h-3 w-3" /> : l.temperature === "Warm" ? <Thermometer className="h-3 w-3" /> : <Snowflake className="h-3 w-3" />}
                       {l.temperature}

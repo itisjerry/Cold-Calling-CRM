@@ -1,0 +1,107 @@
+import { NextResponse } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServiceClient } from "@/lib/supabase/service";
+
+export const runtime = "nodejs";
+
+type IncomingLead = {
+  name: string;
+  company?: string | null;
+  title?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
+  industry?: string | null;
+  service_interest?: string | null;
+  source?: string | null;
+  scenario?: string | null;
+  priority?: "urgent" | "high" | "normal" | "low";
+  temperature?: "Hot" | "Warm" | "Cold";
+  tags?: string[];
+  owner_id?: string | null;
+};
+
+function normalizePhone(p: string | null | undefined) {
+  if (!p) return null;
+  const digits = p.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export async function POST(req: Request) {
+  const supa = createSupabaseServerClient();
+  const { data: { user } } = await supa.auth.getUser();
+  if (!user) return NextResponse.json({ ok: false, error: "Not signed in" }, { status: 401 });
+
+  const { data: profile } = await supa.from("profiles").select("role,org_id").eq("id", user.id).single();
+  if (profile?.role !== "admin") return NextResponse.json({ ok: false, error: "Admin only" }, { status: 403 });
+  if (!profile?.org_id) return NextResponse.json({ ok: false, error: "No org on profile" }, { status: 500 });
+
+  const body = await req.json().catch(() => ({})) as { leads?: IncomingLead[]; skip_duplicates?: boolean };
+  const leads = body.leads ?? [];
+  if (!Array.isArray(leads) || leads.length === 0) {
+    return NextResponse.json({ ok: false, error: "No leads to import" }, { status: 400 });
+  }
+
+  const svc = createSupabaseServiceClient();
+  let inserted = 0;
+  let skipped = 0;
+  const errors: { name?: string; error: string }[] = [];
+
+  // Pre-fetch existing keys for dedupe.
+  const existingKeys = new Set<string>();
+  if (body.skip_duplicates !== false) {
+    const { data } = await svc.from("leads").select("phone_normalized,email").eq("org_id", profile.org_id);
+    (data ?? []).forEach((r: any) => {
+      if (r.phone_normalized) existingKeys.add(`p:${r.phone_normalized}`);
+      if (r.email) existingKeys.add(`e:${r.email.toLowerCase().trim()}`);
+    });
+  }
+
+  for (const l of leads) {
+    if (!l.name?.trim()) { skipped++; errors.push({ name: l.name, error: "Missing name" }); continue; }
+
+    const pNorm = normalizePhone(l.phone);
+    const eNorm = l.email?.toLowerCase().trim() ?? null;
+    if (body.skip_duplicates !== false) {
+      if (pNorm && existingKeys.has(`p:${pNorm}`)) { skipped++; continue; }
+      if (eNorm && existingKeys.has(`e:${eNorm}`)) { skipped++; continue; }
+    }
+
+    const row = {
+      org_id: profile.org_id,
+      owner_id: l.owner_id ?? null,
+      name: l.name.trim(),
+      company: l.company ?? null,
+      title: l.title ?? null,
+      email: eNorm,
+      phone: l.phone ?? null,
+      phone_normalized: pNorm,
+      city: l.city ?? null,
+      state: l.state ?? null,
+      country: l.country ?? null,
+      industry: l.industry ?? null,
+      service_interest: l.service_interest ?? null,
+      source: l.source ?? null,
+      scenario: l.scenario ?? null,
+      priority: (l.priority ?? "normal") as any,
+      tags: l.tags ?? [],
+      status: "New" as any,
+      temperature: (l.temperature ?? "Warm") as any,
+      pipeline: "New" as any,
+    };
+
+    const { error } = await svc.from("leads").insert(row);
+    if (error) {
+      errors.push({ name: l.name, error: error.message });
+      skipped++;
+    } else {
+      inserted++;
+      if (pNorm) existingKeys.add(`p:${pNorm}`);
+      if (eNorm) existingKeys.add(`e:${eNorm}`);
+    }
+  }
+
+  return NextResponse.json({ ok: true, inserted, skipped, errors });
+}

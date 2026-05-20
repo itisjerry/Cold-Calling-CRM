@@ -57,6 +57,8 @@ function leadToSupa(l: Lead, orgId: string) {
     next_callback_at: l.next_callback_at,
     last_contact_at: l.last_contact_at,
     notes: l.notes,
+    scenario: l.scenario,
+    priority: l.priority as any,
     created_at: l.created_at,
     updated_at: l.updated_at,
   };

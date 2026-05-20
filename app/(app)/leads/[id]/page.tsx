@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useStore } from "@/lib/store";
+import { useStore, useIsAdmin } from "@/lib/store";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,7 @@ export default function LeadDetailPage() {
   const addHistory = useStore((s) => s.addHistory);
 
   const lead = leads.find((l) => l.id === params.id);
+  const isAdmin = useIsAdmin();
   const [quickOpen, setQuickOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [calls, setCalls] = React.useState<any[]>([]);
@@ -102,10 +103,30 @@ export default function LeadDetailPage() {
             <div className="flex items-center gap-2 min-w-0"><Briefcase className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{lead.service_interest || "—"}</span></div>
             <div className="pt-3 border-t grid grid-cols-2 gap-3">
               <div><div className="text-xs text-muted-foreground">Status</div><div className={cn("inline-flex mt-1 rounded-md px-2 py-0.5 text-xs font-medium", STATUS_COLORS[lead.status])}>{lead.status}</div></div>
+              <div>
+                <div className="text-xs text-muted-foreground">Priority</div>
+                <div className={cn("inline-flex mt-1 rounded-md border px-2 py-0.5 text-xs font-medium uppercase",
+                  lead.priority === "urgent" && "bg-rose-500/15 text-rose-700 border-rose-500/30",
+                  lead.priority === "high"   && "bg-amber-500/15 text-amber-700 border-amber-500/30",
+                  lead.priority === "normal" && "bg-zinc-500/10 text-zinc-700 border-zinc-300",
+                  lead.priority === "low"    && "bg-slate-500/10 text-slate-600 border-slate-300",
+                )}>{lead.priority}</div>
+              </div>
               <div><div className="text-xs text-muted-foreground">Attempts</div><div className="text-base font-semibold mt-1">{lead.attempts}</div></div>
-              <div><div className="text-xs text-muted-foreground">Source</div><div className="text-sm mt-1">{lead.source || "—"}</div></div>
               <div><div className="text-xs text-muted-foreground">Budget</div><div className="text-sm mt-1">{formatMoney(lead.budget)}</div></div>
+              {isAdmin && (
+                <div className="col-span-2">
+                  <div className="text-xs text-muted-foreground">Source <span className="text-[10px] text-muted-foreground/60">(admin only)</span></div>
+                  <div className="text-sm mt-1">{lead.source || "—"}</div>
+                </div>
+              )}
             </div>
+            {lead.scenario && (
+              <div className="pt-3 border-t">
+                <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1">Situation</div>
+                <div className="text-sm leading-relaxed whitespace-pre-wrap">{lead.scenario}</div>
+              </div>
+            )}
             <div className="flex gap-2 pt-3">
               <CallButton phone={lead.phone} leadId={lead.id} className="flex-1" label="Call" />
               <Button variant="outline" onClick={() => setQuickOpen(true)}>Log</Button>

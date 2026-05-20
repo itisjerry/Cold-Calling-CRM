@@ -89,6 +89,8 @@ export type Database = {
           timezone: string | null
           title: string | null
           updated_at: string | null
+          scenario: string | null
+          priority: Database["public"]["Enums"]["lead_priority"] | null
         }
         Insert: Partial<Database["public"]["Tables"]["leads"]["Row"]> & { name: string; org_id: string }
         Update: Partial<Database["public"]["Tables"]["leads"]["Row"]>
@@ -247,6 +249,7 @@ export type Database = {
       project_stage: "Discovery" | "Proposal" | "Contract" | "Kickoff" | "Active" | "Delivered" | "On Hold"
       task_priority: "low" | "medium" | "high" | "urgent"
       user_role: "admin" | "manager" | "caller"
+      lead_priority: "urgent" | "high" | "normal" | "low"
     }
     CompositeTypes: { [_ in never]: never }
   }

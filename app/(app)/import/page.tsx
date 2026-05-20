@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useStore } from "@/lib/store";
+import { useStore, useIsAdmin } from "@/lib/store";
 import { autoMap, parseCsv, applyMapping, dedup } from "@/lib/csv";
 import { toast } from "sonner";
 import type { Lead } from "@/types";
@@ -18,9 +18,16 @@ const LEAD_FIELDS: (keyof Lead | "ignore")[] = [
 
 export default function ImportPage() {
   const router = useRouter();
+  const isAdmin = useIsAdmin();
   const leads = useStore((s) => s.leads);
   const addLeadsBulk = useStore((s) => s.addLeadsBulk);
   const loadSample = useStore((s) => s.loadSampleData);
+
+  // Bulk import is an admin-only capability. Agents should never see this page.
+  React.useEffect(() => {
+    if (!isAdmin) router.replace("/dashboard");
+  }, [isAdmin, router]);
+  if (!isAdmin) return null;
 
   const [rows, setRows] = React.useState<Record<string, string>[]>([]);
   const [headers, setHeaders] = React.useState<string[]>([]);

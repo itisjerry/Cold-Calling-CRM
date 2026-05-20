@@ -296,6 +296,8 @@ export const useStore = create<StoreState>()(
             budget: row.budget, decision_maker: row.decision_maker ?? false,
             next_callback_at: row.next_callback_at, last_contact_at: row.last_contact_at,
             notes: row.notes,
+            scenario: row.scenario ?? null,
+            priority: (row.priority ?? "normal") as any,
             next_attempt_at: row.next_attempt_at ?? null,
             sandboxed: row.sandboxed ?? false,
             not_interested_reason: row.not_interested_reason ?? null,
@@ -335,6 +337,15 @@ export const useStore = create<StoreState>()(
             done: row.done ?? false, created_at: row.created_at ?? nowIso(),
           };
           set({ reminders: upsert(get().reminders, mapped) });
+        } else if (table === "notifications") {
+          const mapped: Notification = {
+            id: row.id, org_id: row.org_id, user_id: row.user_id,
+            kind: (row.kind ?? "system") as NotificationKind,
+            title: row.title, body: row.body ?? null,
+            link: row.link ?? null, read_at: row.read_at ?? null,
+            created_at: row.created_at ?? nowIso(),
+          };
+          set({ notifications: upsert(get().notifications, mapped) });
         }
       },
 
@@ -367,6 +378,8 @@ export const useStore = create<StoreState>()(
           next_callback_at: lead.next_callback_at ?? null,
           last_contact_at: lead.last_contact_at ?? null,
           notes: lead.notes ?? null,
+          scenario: lead.scenario ?? null,
+          priority: (lead.priority as any) ?? "normal",
           next_attempt_at: lead.next_attempt_at ?? null,
           sandboxed: lead.sandboxed ?? false,
           not_interested_reason: lead.not_interested_reason ?? null,
@@ -410,6 +423,8 @@ export const useStore = create<StoreState>()(
             next_callback_at: null,
             last_contact_at: null,
             notes: lead.notes ?? null,
+            scenario: lead.scenario ?? null,
+            priority: (lead.priority as any) ?? "normal",
             next_attempt_at: null,
             sandboxed: false,
             not_interested_reason: null,

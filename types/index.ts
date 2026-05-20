@@ -12,6 +12,8 @@ export type LeadStatus =
 
 export type LeadTemp = "Hot" | "Warm" | "Cold";
 
+export type LeadPriority = "urgent" | "high" | "normal" | "low";
+
 export type PipelineStage =
   | "New"
   | "Contacted"
@@ -90,6 +92,10 @@ export interface Lead {
   next_callback_at: string | null;
   last_contact_at: string | null;
   notes: string | null;
+  /** Detailed situation/context of the lead. Visible to both admin and agent. */
+  scenario: string | null;
+  /** Urgency level. Admin + agent visible. Urgent triggers a push notification. */
+  priority: LeadPriority;
   /** Auto-scheduled next attempt time (algorithm). Null = ready now / sandbox / done. */
   next_attempt_at: string | null;
   /** True once attempts >= max_attempts and lead exhausted active rotation. */

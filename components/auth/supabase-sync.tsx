@@ -48,12 +48,13 @@ export function SupabaseSync() {
       if (hasStaleDemo) wipe();
 
       // 1. Initial hydration — replace local store with Supabase truth.
-      const [leadsRes, histRes, projRes, taskRes, remRes] = await Promise.all([
+      const [leadsRes, histRes, projRes, taskRes, remRes, notifRes] = await Promise.all([
         supa.from("leads").select("*").order("created_at", { ascending: false }).limit(2000),
         supa.from("lead_history").select("*").order("created_at", { ascending: false }).limit(2000),
         supa.from("projects").select("*").order("created_at", { ascending: false }).limit(500),
         supa.from("tasks").select("*").order("created_at", { ascending: false }).limit(500),
         supa.from("reminders").select("*").order("fires_at", { ascending: true }).limit(500),
+        supa.from("notifications").select("*").eq("user_id", profile.id).order("created_at", { ascending: false }).limit(200),
       ]);
       if (cancelled) return;
 
@@ -64,9 +65,14 @@ export function SupabaseSync() {
         tasks: (taskRes.data as any[])?.map(coerceTask) ?? [],
         reminders: (remRes.data as any[])?.map(coerceReminder) ?? [],
       });
+      // Seed notifications into store.notifications (not part of hydrate() shape).
+      const notifs = (notifRes.data as any[])?.map(coerceNotification) ?? [];
+      if (notifs.length) {
+        notifs.forEach((n) => applyRealtime("notifications", "UPDATE", n));
+      }
 
       // 2. Realtime — keep store fresh on every change.
-      const tables = ["leads", "lead_history", "projects", "tasks", "reminders"];
+      const tables = ["leads", "lead_history", "projects", "tasks", "reminders", "notifications"];
       for (const table of tables) {
         const ch = supa
           .channel(`sync:${table}`)
@@ -111,6 +117,8 @@ function coerceLead(row: any) {
     budget: row.budget, decision_maker: row.decision_maker ?? false,
     next_callback_at: row.next_callback_at, last_contact_at: row.last_contact_at,
     notes: row.notes,
+    scenario: row.scenario ?? null,
+    priority: row.priority ?? "normal",
     next_attempt_at: row.next_attempt_at ?? null,
     sandboxed: row.sandboxed ?? false,
     not_interested_reason: row.not_interested_reason ?? null,
@@ -151,5 +159,15 @@ function coerceReminder(row: any) {
     message: row.message, fires_at: row.fires_at,
     lead_id: row.lead_id, project_id: null,
     done: row.done ?? false, created_at: row.created_at,
+  };
+}
+
+function coerceNotification(row: any) {
+  return {
+    id: row.id, org_id: row.org_id, user_id: row.user_id,
+    kind: (row.kind ?? "system") as any,
+    title: row.title, body: row.body,
+    link: row.link, read_at: row.read_at,
+    created_at: row.created_at ?? new Date().toISOString(),
   };
 }

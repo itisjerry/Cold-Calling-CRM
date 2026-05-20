@@ -202,8 +202,20 @@ export default function CallModePage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <h2 className="text-xl sm:text-2xl font-bold tracking-tight break-words">{current.name}</h2>
                     <Badge className={cn(TEMP_COLORS[current.temperature])}>{current.temperature}</Badge>
+                    <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                      current.priority === "urgent" && "bg-rose-500/15 text-rose-700 border-rose-500/30 animate-pulse",
+                      current.priority === "high"   && "bg-amber-500/15 text-amber-700 border-amber-500/30",
+                      current.priority === "normal" && "bg-zinc-500/10 text-zinc-700 border-zinc-300",
+                      current.priority === "low"    && "bg-slate-500/10 text-slate-600 border-slate-300",
+                    )}>{current.priority}</span>
                   </div>
                   <div className="text-sm text-muted-foreground mt-0.5 break-words">{current.title} · {current.company}</div>
+                  {current.scenario && (
+                    <div className="mt-2 rounded-md bg-muted/40 p-2.5 text-xs leading-relaxed">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-0.5">Situation</div>
+                      {current.scenario}
+                    </div>
+                  )}
                 </div>
                 <LocalTime timezone={current.timezone} city={current.city} state={current.state} />
               </div>
