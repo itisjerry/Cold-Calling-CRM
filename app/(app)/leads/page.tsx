@@ -330,7 +330,9 @@ export default function LeadsPage() {
                   <tr key={l.id} className="border-t hover:bg-accent/40 group transition-colors">
                     <td className="p-3"><Checkbox checked={selected.has(l.id)} onCheckedChange={() => toggle(l.id)} /></td>
                     <td className="p-3">
-                      <Link href={`/leads/${l.id}`} className="font-medium hover:text-primary">{l.name}</Link>
+                      <Link href={`/leads/${l.id}`} className="font-medium hover:text-primary">
+                        {l.name && l.name !== "Not found" ? l.name : <span className="text-amber-500">No name</span>}
+                      </Link>
                       <div className="text-xs text-muted-foreground">{formatPhone(l.phone)}</div>
                     </td>
                     <td className="p-3 hidden md:table-cell">
