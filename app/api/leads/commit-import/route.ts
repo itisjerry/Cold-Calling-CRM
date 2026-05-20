@@ -46,6 +46,8 @@ export async function POST(req: Request) {
 
   const svc = createSupabaseServiceClient();
   let inserted = 0;
+  let inserted_with_owner = 0;
+  let inserted_unassigned_no_phone = 0;
   let skipped = 0;
   const errors: { name?: string; error: string }[] = [];
 
@@ -69,9 +71,16 @@ export async function POST(req: Request) {
       if (eNorm && existingKeys.has(`e:${eNorm}`)) { skipped++; continue; }
     }
 
+    // Hard rule: a lead can only be pushed to an agent if it has a phone number.
+    // Numberless leads stay in admin's queue (owner_id = null) regardless of
+    // what owner the admin selected on the import preview. Admin fills in the
+    // phone later, then assigns from /admin/leads.
+    const hasPhone = !!(l.phone && l.phone.trim());
+    const effectiveOwner = hasPhone ? (l.owner_id ?? null) : null;
+
     const row = {
       org_id: profile.org_id,
-      owner_id: l.owner_id ?? null,
+      owner_id: effectiveOwner,
       name: l.name.trim(),
       company: l.company ?? null,
       title: l.title ?? null,
@@ -98,10 +107,19 @@ export async function POST(req: Request) {
       skipped++;
     } else {
       inserted++;
+      if (hasPhone) inserted_with_owner += effectiveOwner ? 1 : 0;
+      else inserted_unassigned_no_phone++;
       if (pNorm) existingKeys.add(`p:${pNorm}`);
       if (eNorm) existingKeys.add(`e:${eNorm}`);
     }
   }
 
-  return NextResponse.json({ ok: true, inserted, skipped, errors });
+  return NextResponse.json({
+    ok: true,
+    inserted,
+    inserted_with_owner,
+    inserted_unassigned_no_phone,
+    skipped,
+    errors,
+  });
 }

@@ -56,6 +56,9 @@ export default function LeadsPage() {
 
   const filtered = React.useMemo(() => {
     let xs = leads;
+    // Agents NEVER see a lead without a phone. Numberless leads stay in admin's
+    // queue until admin fills in a number and pushes them.
+    if (!isAdmin) xs = xs.filter((l) => !!l.phone?.trim());
     // scope by owner
     if (scope === "mine") xs = xs.filter((l) => l.owner_id === me?.id);
     else if (scope === "unassigned") xs = xs.filter((l) => !l.owner_id);

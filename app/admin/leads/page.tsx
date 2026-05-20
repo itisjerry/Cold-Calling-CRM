@@ -1,6 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -8,20 +9,27 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useStore } from "@/lib/store";
-import { cn, initials, relativeTime, formatPhone, daysSince } from "@/lib/utils";
-import { Search, UserPlus, Users, Flame } from "lucide-react";
+import { cn, initials, relativeTime, daysSince } from "@/lib/utils";
+import { Search, UserPlus, Users, Flame, PhoneOff } from "lucide-react";
 import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
+import { EditLeadPhoneInline } from "@/components/admin/edit-lead-phone-inline";
 
 export default function AdminAllLeadsPage() {
   const leads = useStore((s) => s.leads);
   const users = useStore((s) => s.users);
+  const searchParams = useSearchParams();
 
   const [query, setQuery] = React.useState("");
   const [ownerFilter, setOwnerFilter] = React.useState<string>("all");
   const [tempFilter, setTempFilter] = React.useState<string>("all");
   const [statusFilter, setStatusFilter] = React.useState<string>("all");
+  const [phoneFilter, setPhoneFilter] = React.useState<"all" | "with_phone" | "no_phone">(
+    searchParams.get("filter") === "no_phone" ? "no_phone" : "all"
+  );
   const [selected, setSelected] = React.useState<string[]>([]);
   const [pushOpen, setPushOpen] = React.useState(false);
+
+  const noPhoneCount = React.useMemo(() => leads.filter((l) => !l.phone?.trim()).length, [leads]);
 
   const filtered = React.useMemo(() => {
     const q = query.toLowerCase();
@@ -31,9 +39,11 @@ export default function AdminAllLeadsPage() {
       if (ownerFilter !== "all" && ownerFilter !== "unassigned" && l.owner_id !== ownerFilter) return false;
       if (tempFilter !== "all" && l.temperature !== tempFilter) return false;
       if (statusFilter !== "all" && l.status !== statusFilter) return false;
+      if (phoneFilter === "no_phone" && l.phone?.trim()) return false;
+      if (phoneFilter === "with_phone" && !l.phone?.trim()) return false;
       return true;
     });
-  }, [leads, query, ownerFilter, tempFilter, statusFilter]);
+  }, [leads, query, ownerFilter, tempFilter, statusFilter, phoneFilter]);
 
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -98,7 +108,27 @@ export default function AdminAllLeadsPage() {
               <SelectItem value="Dead">Dead</SelectItem>
             </SelectContent>
           </Select>
+          <Select value={phoneFilter} onValueChange={(v) => setPhoneFilter(v as any)}>
+            <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All leads</SelectItem>
+              <SelectItem value="with_phone">Has phone</SelectItem>
+              <SelectItem value="no_phone">No phone ({noPhoneCount})</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
+
+        {noPhoneCount > 0 && phoneFilter !== "no_phone" && (
+          <div className="mx-3 mt-3 mb-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs flex items-center gap-2">
+            <PhoneOff className="h-3.5 w-3.5 text-amber-600" />
+            <span className="text-amber-700 dark:text-amber-400">
+              {noPhoneCount} lead{noPhoneCount === 1 ? "" : "s"} {noPhoneCount === 1 ? "has" : "have"} no phone number — agents can't see them yet.
+            </span>
+            <button onClick={() => setPhoneFilter("no_phone")} className="ml-auto text-amber-700 underline hover:text-amber-900">
+              Show only those →
+            </button>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -147,7 +177,9 @@ export default function AdminAllLeadsPage() {
                         <Badge variant="outline" className="text-rose-600 border-rose-500/30 text-[10px]">Unassigned</Badge>
                       )}
                     </td>
-                    <td className="p-3 text-muted-foreground text-xs">{formatPhone(l.phone)}</td>
+                    <td className="p-3 text-xs">
+                      <EditLeadPhoneInline leadId={l.id} currentPhone={l.phone} />
+                    </td>
                     <td className="p-3"><Badge variant="outline">{l.status}</Badge></td>
                     <td className="p-3">
                       <Badge variant="outline" className={cn(

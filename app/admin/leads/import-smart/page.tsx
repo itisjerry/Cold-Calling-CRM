@@ -115,10 +115,15 @@ export default function SmartImportPage() {
       });
       const body = await res.json();
       if (!res.ok || !body?.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+      const parts: string[] = [];
+      if (body.inserted_with_owner > 0) parts.push(`${body.inserted_with_owner} pushed to agent`);
+      if (body.inserted_unassigned_no_phone > 0) parts.push(`${body.inserted_unassigned_no_phone} held back — no phone number`);
+      if (body.skipped > 0) parts.push(`${body.skipped} skipped`);
       toast.success(`Imported ${body.inserted} leads`, {
-        description: body.skipped > 0 ? `${body.skipped} skipped` : undefined,
+        description: parts.join(" · "),
+        duration: 8000,
       });
-      router.push("/admin/leads");
+      router.push(body.inserted_unassigned_no_phone > 0 ? "/admin/leads?filter=no_phone" : "/admin/leads");
     } catch (err: any) {
       toast.error("Import failed", { description: err?.message });
     } finally {
@@ -140,6 +145,7 @@ export default function SmartImportPage() {
 
   if (leads !== null) {
     const importable = leads.filter((l) => !l._duplicate).length;
+    const noPhone = leads.filter((l) => !l._duplicate && !l.phone?.trim()).length;
     return (
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -150,6 +156,7 @@ export default function SmartImportPage() {
             <p className="text-sm text-muted-foreground mt-1">
               {leads.length} found · {importable} ready to import · {leads.length - importable} duplicates skipped ·{" "}
               {leads.filter((l) => l.needs_review).length} need review
+              {noPhone > 0 && <> · <span className="text-amber-600 font-medium">{noPhone} have no phone</span> (stay in admin queue)</>}
             </p>
           </div>
           <div className="flex items-center gap-2">

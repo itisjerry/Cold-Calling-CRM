@@ -54,6 +54,9 @@ export default function CallModePage() {
 
   const queue = React.useMemo(() => {
     let xs = leads.filter((l) => !["Dead", "Not Interested"].includes(l.status));
+    // Call Mode is for dialing — a lead with no phone cannot be called.
+    // Always filter them out (even for admins, since dial-mode is meaningless without a number).
+    xs = xs.filter((l) => !!l.phone?.trim());
     if (scope === "mine" && me) xs = xs.filter((l) => l.owner_id === me.id);
     if (filter === "hot") xs = xs.filter((l) => l.temperature === "Hot");
     if (filter === "callback") xs = xs.filter((l) => !!l.next_callback_at);
