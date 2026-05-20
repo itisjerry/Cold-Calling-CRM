@@ -52,6 +52,7 @@ const ADMIN_NAV = [
     { href: "/admin/leads",      label: "All Leads",       icon: Users },
     { href: "/admin/leads/import-smart", label: "Smart import",  icon: Sparkles },
     { href: "/admin/projects",   label: "All Projects",    icon: Briefcase },
+    { href: "/recents",          label: "Recents",         icon: PhoneIncoming },
     { href: "/admin/calls",      label: "Calls & SMS",     icon: Phone, live: true },
     { href: "/admin/activity",   label: "Activity",        icon: Activity },
     { href: "/admin/leaderboard",label: "Leaderboard",     icon: Trophy },
