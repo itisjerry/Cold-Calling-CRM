@@ -91,10 +91,17 @@ export default function CallModePage() {
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <Sparkles className="h-12 w-12 text-primary mb-4" />
         <h2 className="text-xl font-semibold">No leads yet</h2>
-        <p className="text-muted-foreground mt-2">Load demo data or import a CSV to start calling.</p>
-        <div className="flex gap-2 mt-4">
-          <Button asChild><Link href="/import">Import CSV</Link></Button>
-        </div>
+        <p className="text-muted-foreground mt-2">
+          {isAdmin
+            ? "Import a CSV or use smart import to start calling."
+            : "Your admin hasn't assigned any leads to you yet. Check back soon."}
+        </p>
+        {isAdmin && (
+          <div className="flex gap-2 mt-4">
+            <Button asChild><Link href="/import">Import CSV</Link></Button>
+            <Button asChild variant="outline"><Link href="/admin/leads/import-smart">Smart import</Link></Button>
+          </div>
+        )}
       </div>
     );
   }
