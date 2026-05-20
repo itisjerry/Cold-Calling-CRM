@@ -35,12 +35,12 @@ export function LocalTime({ timezone, city, state, country, compact }: Props) {
   }
   return (
     <div className="flex flex-col" title={tzTitle}>
-      <div className="flex items-center gap-1.5 text-sm font-medium">
-        <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+      <div className="flex items-center gap-1.5 text-sm font-medium whitespace-nowrap">
+        <Clock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         {city}{state ? `, ${state}` : ""}
       </div>
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-mono">
-        <span className={cn("h-1.5 w-1.5 rounded-full", dot)} />
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-mono whitespace-nowrap">
+        <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", dot)} />
         {time}{tz && <> <span>{tz}</span></>} · {label}
       </div>
     </div>

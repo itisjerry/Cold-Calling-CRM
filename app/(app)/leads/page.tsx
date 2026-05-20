@@ -308,7 +308,7 @@ export default function LeadsPage() {
                 <th className="p-3 text-left font-medium">Lead</th>
                 <th className="p-3 text-left font-medium hidden md:table-cell">Company</th>
                 {isAdmin && <th className="p-3 text-left font-medium hidden md:table-cell">Owner</th>}
-                <th className="p-3 text-left font-medium hidden lg:table-cell">Location · Local Time</th>
+                <th className="p-3 text-left font-medium hidden lg:table-cell min-w-[180px]">Location · Local Time</th>
                 <th className="p-3 text-left font-medium">Status</th>
                 <th className="p-3 text-left font-medium hidden sm:table-cell">Priority</th>
                 <th className="p-3 text-left font-medium hidden sm:table-cell">Temp</th>
@@ -351,7 +351,7 @@ export default function LeadsPage() {
                         )}
                       </td>
                     )}
-                    <td className="p-3 hidden lg:table-cell"><LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} /></td>
+                    <td className="p-3 hidden lg:table-cell min-w-[180px] align-top"><LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} /></td>
                     <td className="p-3"><span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs font-medium", STATUS_COLORS[l.status])}>{l.status}</span></td>
                     <td className="p-3 hidden sm:table-cell">
                       <span className={cn("inline-flex rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase",
