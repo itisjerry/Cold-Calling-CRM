@@ -14,7 +14,7 @@ import { scoreLead } from "@/lib/scoring";
 import { LocalTime } from "@/components/leads/local-time";
 import {
   Search, UserPlus, Users, Flame, PhoneOff, LayoutList, LayoutGrid, Snowflake, Thermometer,
-  Trash2, Download, Sparkles, Tag, X as XIcon,
+  Download, Sparkles,
 } from "lucide-react";
 import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
 import { EditLeadPhoneInline } from "@/components/admin/edit-lead-phone-inline";
@@ -48,7 +48,6 @@ export default function AdminAllLeadsPage() {
   const [viewMode, setViewMode] = React.useState<ViewMode>("admin");
   const bulkUpdate = useStore((s) => s.bulkUpdate);
   const bulkDelete = useStore((s) => s.bulkDelete);
-  const unassign = (ids: string[]) => bulkUpdate(ids, { owner_id: null });
 
   const exportCsv = () => {
     const rows = (selected.length ? leads.filter((l) => selected.includes(l.id)) : filtered);
@@ -144,41 +143,22 @@ export default function AdminAllLeadsPage() {
         </div>
       </div>
 
-      {/* Admin powers bar — surfaces what you can do here */}
+{/* Floating bulk-actions pill — matches the agent /leads page so the UI is consistent */}
       {selected.length > 0 && (
-        <div className="rounded-md border bg-primary/5 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-medium text-foreground">
-            {selected.length} selected
-          </span>
-          <span className="text-muted-foreground">— admin actions:</span>
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { temperature: "Hot" }); toast.success(`Marked ${selected.length} as Hot`); }}>
-            <Flame className="h-3 w-3 mr-1 text-red-500" /> Mark Hot
-          </Button>
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { temperature: "Warm" }); toast.success(`Marked ${selected.length} as Warm`); }}>
-            <Thermometer className="h-3 w-3 mr-1 text-amber-500" /> Mark Warm
-          </Button>
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { temperature: "Cold" }); toast.success(`Marked ${selected.length} as Cold`); }}>
-            <Snowflake className="h-3 w-3 mr-1 text-sky-500" /> Mark Cold
-          </Button>
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { bulkUpdate(selected, { status: "Follow-up" as any }); toast.success(`Moved ${selected.length} to Follow-up`); }}>
-            <Tag className="h-3 w-3 mr-1" /> Mark Follow-up
-          </Button>
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { unassign(selected); setSelected([]); toast.success(`Unassigned ${selected.length} leads`); }}>
-            <XIcon className="h-3 w-3 mr-1" /> Unassign
-          </Button>
-          <div className="ml-auto flex items-center gap-1">
-            <Button size="sm" variant="ghost" className="h-7 text-xs text-destructive hover:text-destructive" onClick={() => {
-              if (confirm(`Delete ${selected.length} leads? This can't be undone.`)) {
-                bulkDelete(selected);
-                setSelected([]);
-                toast.success("Deleted");
-              }
-            }}>
-              <Trash2 className="h-3 w-3 mr-1" /> Delete
+        <div className="fixed bottom-20 lg:bottom-6 inset-x-3 lg:inset-x-auto lg:left-1/2 lg:-translate-x-1/2 z-40 max-w-full rounded-2xl lg:rounded-full border bg-card shadow-lg px-3 lg:px-4 py-2 overflow-hidden">
+          <div className="flex items-center gap-2 overflow-x-auto">
+            <span className="text-sm font-medium shrink-0">{selected.length} selected</span>
+            <div className="h-4 w-px bg-border shrink-0" />
+            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { bulkUpdate(selected, { temperature: "Hot" }); toast.success(`Marked ${selected.length} as Hot`); setSelected([]); }}>Mark Hot</Button>
+            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { bulkUpdate(selected, { temperature: "Warm" }); toast.success(`Marked ${selected.length} as Warm`); setSelected([]); }}>Mark Warm</Button>
+            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { bulkUpdate(selected, { temperature: "Cold" }); toast.success(`Marked ${selected.length} as Cold`); setSelected([]); }}>Mark Cold</Button>
+            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { bulkUpdate(selected, { status: "Follow-up" as any }); toast.success(`Moved ${selected.length} to Follow-up`); setSelected([]); }}>Follow-up</Button>
+            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setPushOpen(true)}>
+              <UserPlus className="h-3.5 w-3.5 mr-1" /> Push to agent
             </Button>
-            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setSelected([])}>
-              Clear
-            </Button>
+            <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => {
+              if (confirm(`Delete ${selected.length} leads?`)) { bulkDelete(selected); setSelected([]); toast.success("Deleted"); }
+            }}>Delete</Button>
           </div>
         </div>
       )}
@@ -261,7 +241,7 @@ export default function AdminAllLeadsPage() {
                   <th className="text-left p-3 font-medium">Lead</th>
                   <th className="text-left p-3 font-medium">Owner</th>
                   <th className="text-left p-3 font-medium">Phone</th>
-                  <th className="text-left p-3 font-medium">Local time</th>
+                  <th className="text-left p-3 font-medium min-w-[180px]">Location · Local time</th>
                   <th className="text-left p-3 font-medium">Status</th>
                   <th className="text-left p-3 font-medium">Temp</th>
                   <th className="text-left p-3 font-medium">Attempts</th>
@@ -302,7 +282,7 @@ export default function AdminAllLeadsPage() {
                       <td className="p-3 text-xs">
                         <EditLeadPhoneInline leadId={l.id} currentPhone={l.phone} />
                       </td>
-                      <td className="p-3">
+                      <td className="p-3 min-w-[180px] align-top">
                         <LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} />
                       </td>
                       <td className="p-3"><Badge variant="outline">{l.status}</Badge></td>
@@ -336,7 +316,7 @@ export default function AdminAllLeadsPage() {
                   <th className="text-left p-3 font-medium">Lead</th>
                   <th className="text-left p-3 font-medium">Company</th>
                   <th className="text-left p-3 font-medium">Owner</th>
-                  <th className="text-left p-3 font-medium">Local time</th>
+                  <th className="text-left p-3 font-medium min-w-[180px]">Location · Local time</th>
                   <th className="text-left p-3 font-medium">Status</th>
                   <th className="text-left p-3 font-medium">Priority</th>
                   <th className="text-left p-3 font-medium">Temp</th>
@@ -379,7 +359,7 @@ export default function AdminAllLeadsPage() {
                           <Badge variant="outline" className="text-rose-600 border-rose-500/30 text-[10px]">Unassigned</Badge>
                         )}
                       </td>
-                      <td className="p-3">
+                      <td className="p-3 min-w-[180px] align-top">
                         <LocalTime timezone={l.timezone} city={l.city} state={l.state} country={l.country} />
                       </td>
                       <td className="p-3">
