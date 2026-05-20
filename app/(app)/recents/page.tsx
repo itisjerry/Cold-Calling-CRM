@@ -33,8 +33,9 @@ type CallRow = {
 };
 
 type Sms = {
-  id: string; lead_id: string | null; direction: string; body: string | null;
-  from_number: string | null; to_number: string | null; created_at: string | null;
+  id: string; lead_id: string | null; agent_id: string | null; direction: string;
+  body: string | null; from_number: string | null; to_number: string | null;
+  created_at: string | null;
 };
 
 type LeadLite = { id: string; name: string; company: string | null };
