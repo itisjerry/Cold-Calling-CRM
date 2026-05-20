@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, LayoutGroup } from "framer-motion";
 import {
-  LayoutDashboard, Phone, Users, RotateCcw, GitBranch, Briefcase,
+  LayoutDashboard, Phone, PhoneIncoming, Users, RotateCcw, GitBranch, Briefcase,
   CheckSquare, Calendar, BarChart3, Upload, Settings, Sparkles,
   Shield, Activity, Trophy, FileText, Bell, Inbox, UserCog,
   AlertTriangle, X as XIcon, MessageSquare,
@@ -18,6 +18,7 @@ const AGENT_NAV = [
   { section: "Today", items: [
     { href: "/dashboard",  label: "Dashboard",  icon: LayoutDashboard },
     { href: "/call-mode",  label: "Call Mode",  icon: Phone, live: true },
+    { href: "/recents",    label: "Recents",    icon: PhoneIncoming },
     { href: "/follow-ups", label: "Follow-ups", icon: RotateCcw },
     { href: "/inbox",      label: "Inbox",      icon: Inbox, badge: "updates" as const },
     { href: "/messages",   label: "Messages",   icon: MessageSquare, badge: "messages" as const },

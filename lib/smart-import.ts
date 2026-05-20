@@ -2,7 +2,9 @@
 // PDF-extracted text, etc.) and returns a list of normalized lead records.
 // Server-only — needs ANTHROPIC_API_KEY.
 
-const MODEL = "claude-sonnet-4-6"; // structured extraction quality > Haiku, cheap enough for occasional batches
+// Haiku 4.5 is 4-6x faster than Sonnet for this structured extraction and still
+// reliably emits the JSON shape we ask for. Sonnet was overkill and slow.
+const MODEL = "claude-haiku-4-5-20251001";
 
 const SYSTEM_PROMPT = `You are a CRM lead-data extractor.
 
@@ -63,50 +65,103 @@ export type ExtractedLead = {
   review_reason: string | null;
 };
 
+// Pull the first balanced JSON object out of a (possibly truncated, possibly
+// prose-wrapped) string. If the model got cut off mid-array, we still recover
+// every complete lead object that made it through.
+function salvageLeadsJson(raw: string): { leads: ExtractedLead[] } {
+  // Strip markdown fences if present.
+  const stripped = raw.replace(/^```json\s*|\s*```$/g, "").trim();
+
+  // Fast path — clean JSON.
+  try { return JSON.parse(stripped); } catch {}
+
+  // Locate the leads array opener.
+  const start = stripped.indexOf("[");
+  if (start === -1) throw new Error(`AI returned non-JSON. First 200 chars: ${stripped.slice(0, 200)}`);
+
+  // Walk the string and collect each top-level object inside the array.
+  const out: ExtractedLead[] = [];
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let objStart = -1;
+  for (let i = start + 1; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === "\\") { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === "{") {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && objStart !== -1) {
+        const slice = stripped.slice(objStart, i + 1);
+        try { out.push(JSON.parse(slice) as ExtractedLead); } catch { /* skip malformed */ }
+        objStart = -1;
+      }
+    } else if (ch === "]" && depth === 0) {
+      break;
+    }
+  }
+
+  if (!out.length) throw new Error(`AI returned non-JSON. First 200 chars: ${stripped.slice(0, 200)}`);
+  return { leads: out };
+}
+
+async function extractChunk(chunk: string, apiKey: string): Promise<ExtractedLead[]> {
+  // Prefill the assistant turn with the JSON opener — this forces the model to
+  // emit pure JSON and skips any preamble/markdown. We prepend the prefill back
+  // onto the response before parsing.
+  const PREFILL = '{"leads":[';
+
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 16000,
+      system: SYSTEM_PROMPT,
+      messages: [
+        { role: "user", content: `Raw lead data:\n\n${chunk}` },
+        { role: "assistant", content: PREFILL },
+      ],
+    }),
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Anthropic ${res.status}: ${text.slice(0, 300)}`);
+  }
+
+  const data = await res.json();
+  const text: string = data.content?.[0]?.text ?? "";
+  const parsed = salvageLeadsJson(PREFILL + text);
+  return parsed.leads ?? [];
+}
+
 export async function extractLeads(rawText: string): Promise<ExtractedLead[]> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY missing");
 
-  // Cap context per call. If the upload is bigger, split into batches.
-  const CHUNK_CHARS = 80_000;
+  // Smaller chunks = faster per-call latency + far less risk of hitting
+  // max_tokens mid-array. Each chunk fits comfortably in Haiku's window.
+  const CHUNK_CHARS = 30_000;
   const chunks: string[] = [];
   for (let i = 0; i < rawText.length; i += CHUNK_CHARS) {
     chunks.push(rawText.slice(i, i + CHUNK_CHARS));
   }
 
-  const allLeads: ExtractedLead[] = [];
-
-  for (const chunk of chunks) {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 8192,
-        system: SYSTEM_PROMPT,
-        messages: [
-          { role: "user", content: `Raw lead data:\n\n${chunk}` },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Anthropic ${res.status}: ${text.slice(0, 300)}`);
-    }
-
-    const data = await res.json();
-    const text: string = data.content?.[0]?.text ?? "";
-    const cleaned = text.replace(/^```json\s*|\s*```$/g, "").trim();
-    let parsed: { leads?: ExtractedLead[] } = {};
-    try { parsed = JSON.parse(cleaned); }
-    catch { throw new Error(`AI returned non-JSON. First 200 chars: ${cleaned.slice(0, 200)}`); }
-    if (Array.isArray(parsed.leads)) allLeads.push(...parsed.leads);
-  }
-
-  return allLeads;
+  // Fire all chunks in parallel — Anthropic rate limits allow modest concurrency,
+  // and lead imports are infrequent enough this won't trip them.
+  const results = await Promise.all(chunks.map((c) => extractChunk(c, apiKey)));
+  return results.flat();
 }

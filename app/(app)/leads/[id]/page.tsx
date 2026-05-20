@@ -130,7 +130,9 @@ export default function LeadDetailPage() {
             <div className="flex gap-2 pt-3">
               <CallButton phone={lead.phone} leadId={lead.id} className="flex-1" label="Call" />
               <Button variant="outline" onClick={() => setQuickOpen(true)}>Log</Button>
-              <Button variant="outline" onClick={() => { if (confirm("Delete this lead?")) { deleteLead(lead.id); router.push("/leads"); }}}><Trash2 className="h-4 w-4" /></Button>
+              {isAdmin && (
+                <Button variant="outline" onClick={() => { if (confirm("Delete this lead?")) { deleteLead(lead.id); router.push("/leads"); }}}><Trash2 className="h-4 w-4" /></Button>
+              )}
             </div>
           </CardContent>
         </Card>

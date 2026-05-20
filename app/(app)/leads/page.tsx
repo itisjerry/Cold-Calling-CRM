@@ -396,7 +396,9 @@ export default function LeadsPage() {
                 <UserPlus className="h-3.5 w-3.5 mr-1" /> Push to agent
               </Button>
             )}
-            <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => { if (confirm(`Delete ${selected.size} leads?`)) { bulkDelete([...selected]); toast.success("Deleted"); setSelected(new Set()); } }}>Delete</Button>
+            {isAdmin && (
+              <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => { if (confirm(`Delete ${selected.size} leads?`)) { bulkDelete([...selected]); toast.success("Deleted"); setSelected(new Set()); } }}>Delete</Button>
+            )}
           </div>
         </div>
       )}
