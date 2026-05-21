@@ -6,6 +6,6 @@
   "installCommand": "npm install",
   "crons": [
     { "path": "/api/cloudtalk/poll", "schedule": "0 9 * * *" },
-    { "path": "/api/cron/sla-check", "schedule": "0 * * * *" }
+    { "path": "/api/cron/sla-check", "schedule": "0 9 * * *" }
   ]
 }
