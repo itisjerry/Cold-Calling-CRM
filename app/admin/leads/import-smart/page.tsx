@@ -12,6 +12,15 @@ import { Sparkles, Upload, FileText, FileSpreadsheet, FileType, X, AlertTriangle
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useStore, useIsAdmin } from "@/lib/store";
+import { SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
+
+type DupInfo = {
+  location: "recycled" | "sandbox" | "not_interested" | "admin_queue" | "active";
+  location_label: string;
+  owner_id: string | null;
+  name: string | null;
+  company: string | null;
+};
 
 type PreviewLead = {
   name: string;
@@ -26,12 +35,14 @@ type PreviewLead = {
   service_interest: string | null;
   source: string;
   scenario: string;
+  service_category: string | null;
   priority: "urgent" | "high" | "normal" | "low";
   temperature: "Hot" | "Warm" | "Cold";
   tags: string[];
   needs_review: boolean;
   review_reason: string | null;
   _duplicate?: boolean;
+  _dup_info?: DupInfo;
 };
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -194,6 +205,7 @@ export default function SmartImportPage() {
                   <th className="text-left p-2.5 font-medium">Status</th>
                   <th className="text-left p-2.5 font-medium">Name / Company</th>
                   <th className="text-left p-2.5 font-medium">Contact</th>
+                  <th className="text-left p-2.5 font-medium">Category</th>
                   <th className="text-left p-2.5 font-medium">Priority</th>
                   <th className="text-left p-2.5 font-medium">Source <span className="text-[10px]">(admin)</span></th>
                   <th className="text-left p-2.5 font-medium">Scenario</th>
@@ -206,8 +218,20 @@ export default function SmartImportPage() {
                     l._duplicate && "bg-rose-500/5 opacity-60",
                     l.needs_review && !l._duplicate && "bg-amber-500/5",
                   )}>
-                    <td className="p-2.5 whitespace-nowrap align-top max-w-[200px]">
-                      {l._duplicate && <Badge variant="outline" className="border-rose-500/40 text-rose-600">Duplicate</Badge>}
+                    <td className="p-2.5 whitespace-nowrap align-top max-w-[220px]">
+                      {l._duplicate && (
+                        <>
+                          <Badge variant="outline" className="border-rose-500/40 text-rose-600">Duplicate</Badge>
+                          {l._dup_info && (
+                            <div className="text-[11px] text-rose-700 dark:text-rose-400 mt-1 whitespace-normal leading-snug">
+                              already in <span className="font-medium">{l._dup_info.location_label}</span>
+                              {l._dup_info.name && (
+                                <span className="text-muted-foreground"> · as {l._dup_info.name}{l._dup_info.company ? ` (${l._dup_info.company})` : ""}</span>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      )}
                       {!l._duplicate && l.needs_review && (
                         <>
                           <Badge variant="outline" className="border-amber-500/40 text-amber-600">
@@ -227,6 +251,19 @@ export default function SmartImportPage() {
                     <td className="p-2.5 min-w-[180px]">
                       <Input value={l.phone ?? ""} onChange={(e) => updateLead(i, { phone: e.target.value })} placeholder="Phone" className="h-7 text-sm font-mono" />
                       <Input value={l.email ?? ""} onChange={(e) => updateLead(i, { email: e.target.value })} placeholder="Email" className="h-7 text-xs mt-1" />
+                    </td>
+                    <td className="p-2.5 min-w-[140px]">
+                      <select
+                        value={l.service_category ?? ""}
+                        onChange={(e) => updateLead(i, { service_category: e.target.value || null })}
+                        className={cn(
+                          "rounded-md border px-1.5 py-0.5 text-xs font-medium w-full",
+                          l.service_category ? categoryColor(l.service_category) : "border-border bg-muted/30 text-muted-foreground",
+                        )}
+                      >
+                        <option value="">— uncategorized</option>
+                        {SERVICE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
                     </td>
                     <td className="p-2.5">
                       <select

@@ -6,6 +6,20 @@
 // reliably emits the JSON shape we ask for. Sonnet was overkill and slow.
 const MODEL = "claude-haiku-4-5-20251001";
 
+// Keep this list in sync with lib/lead-taxonomy.ts → SERVICE_CATEGORIES. We
+// inline it here so the AI prompt is self-contained.
+const CATEGORIES = [
+  "Web Design",
+  "New Website",
+  "Redesign",
+  "SEO",
+  "SMM",
+  "Branding",
+  "Ecommerce",
+  "Mobile App",
+  "Other",
+] as const;
+
 const SYSTEM_PROMPT = `You are a CRM lead-data extractor.
 
 Given raw lead data in any format (CSV rows, Excel-pasted tables, PDF dumps, freeform notes),
@@ -23,7 +37,8 @@ extract every distinct lead you can identify and output STRICT JSON:
       "state": string | null,
       "country": string | null,          // 2-letter code if known, else full name, else null
       "industry": string | null,
-      "service_interest": string | null, // what service / product they care about
+      "service_interest": string | null, // free-form detail of what they specifically want
+      "service_category": ${JSON.stringify(CATEGORIES)} | null,  // pick ONE from this list (or null if truly unclear)
       "source": string,                  // describe how this lead was acquired / channel / list
       "scenario": string,                // 1-3 sentence description of the lead's situation, intent, or notes
       "priority": "urgent" | "high" | "normal" | "low",  // infer from keywords like "ASAP", "deadline", "urgent", "interested but slow", etc.
@@ -43,6 +58,7 @@ Rules:
 - If a row has only a partial name + phone, that's still a valid lead. Set needs_review=true.
 - "source" should reflect the acquisition method/channel (e.g. "LinkedIn DM list", "Web form Oct 2025", "Conference booth - SaaStr 2026", "Cold scrape - Apollo"). Pick what fits the context.
 - "scenario" is what an agent needs to know to call this lead intelligently: their situation, what they want, any constraints, why they're a fit. NOT a list of fields.
+- "service_category" MUST come from the fixed list above — it powers filtering and call-prep. Use "Other" only when none of the named categories fit. Pick the best match based on company, title, scenario, and any explicit notes. Examples: a marketing agency lead asking about "redoing the site" → "Redesign"; a restaurant wanting Instagram help → "SMM"; an unclear "interested in services" with no detail → null.
 - Mark "priority": "urgent" only when there's a real signal — words like ASAP, deadline-driven, decision in N days, contract expiring, currently in pain.`;
 
 export type ExtractedLead = {
@@ -56,6 +72,7 @@ export type ExtractedLead = {
   country: string | null;
   industry: string | null;
   service_interest: string | null;
+  service_category: string | null;
   source: string;
   scenario: string;
   priority: "urgent" | "high" | "normal" | "low";

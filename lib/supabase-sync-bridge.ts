@@ -7,11 +7,18 @@
 
 import { createSupabaseBrowserClient } from "./supabase/client";
 import { normalizePhone } from "./utils";
-import type { Lead, LeadHistory, Project, Task, Reminder } from "@/types";
+import type {
+  Lead, LeadHistory, Project, Task, Reminder, Notification, User, OrgSettings,
+  Message, UpdateRequest, ActivityEvent,
+} from "@/types";
 
 type SyncCtx = { orgId: string | null; userId: string | null };
 let _ctx: SyncCtx = { orgId: null, userId: null };
-const echoIgnore = new Set<string>(); // realtime echoes of our own writes
+
+// Echo handling — track our own outgoing writes so we can ignore the matching
+// realtime broadcast (it already mutated local state synchronously). Counter
+// per id so concurrent rapid edits don't drop legitimate other-client events.
+const inflightLocalWrites = new Map<string, number>();
 
 export function setSyncContext(orgId: string | null, userId: string | null) {
   _ctx = { orgId, userId };
@@ -19,12 +26,34 @@ export function setSyncContext(orgId: string | null, userId: string | null) {
 export function syncContext() { return _ctx; }
 export function isSyncActive() { return !!_ctx.orgId; }
 
-export function markReceivedFromRealtime(id: string) {
-  echoIgnore.add(id);
-  // expire after 5s — long enough to bridge the round-trip
-  setTimeout(() => echoIgnore.delete(id), 5000);
+// Call BEFORE sending a local write to Supabase. The realtime echo of this
+// write will then be skipped in the subscriber.
+export function markLocalWrite(id: string) {
+  inflightLocalWrites.set(id, (inflightLocalWrites.get(id) ?? 0) + 1);
+  // Safety net: if the echo never comes back (network issue), expire the
+  // marker so future events for this id aren't permanently suppressed.
+  setTimeout(() => {
+    const n = (inflightLocalWrites.get(id) ?? 0) - 1;
+    if (n <= 0) inflightLocalWrites.delete(id);
+    else inflightLocalWrites.set(id, n);
+  }, 10_000);
 }
-export function shouldSkipPersist(id: string) { return echoIgnore.has(id); }
+
+// Call from the realtime subscriber. Returns true if this event is our own
+// echo (skip applyRealtime to avoid the unnecessary render) and decrements
+// the counter. False means it's from another client — apply normally.
+export function consumeLocalEcho(id: string): boolean {
+  const n = inflightLocalWrites.get(id) ?? 0;
+  if (n <= 0) return false;
+  if (n - 1 <= 0) inflightLocalWrites.delete(id);
+  else inflightLocalWrites.set(id, n - 1);
+  return true;
+}
+
+// Deprecated — kept for any legacy call sites. Always returns false so local
+// writes are never suppressed. Removed once nothing references it.
+export function markReceivedFromRealtime(_id: string) { /* no-op */ }
+export function shouldSkipPersist(_id: string) { return false; }
 
 // ===== Mappers: local store types → Supabase row inserts =====
 
@@ -59,6 +88,11 @@ function leadToSupa(l: Lead, orgId: string) {
     notes: l.notes,
     scenario: l.scenario,
     priority: l.priority as any,
+    service_category: l.service_category,
+    sandbox_reason: l.sandbox_reason,
+    deleted_reason: l.deleted_reason,
+    deleted_at: l.deleted_at,
+    deleted_by: l.deleted_by,
     created_at: l.created_at,
     updated_at: l.updated_at,
   };
@@ -131,18 +165,24 @@ function safe(b: any) {
   Promise.resolve(b).catch(() => { /* swallow background errors */ });
 }
 
+// Leads are never hard-deleted — see store.deleteLead. The legacy "delete"
+// mode is mapped to a soft-delete upsert so any old call sites stay safe.
 export function persistLead(lead: Lead, mode: "upsert" | "delete" = "upsert") {
-  if (!_ctx.orgId || shouldSkipPersist(lead.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(lead.id);
   const supa = createSupabaseBrowserClient();
-  if (mode === "delete") {
-    safe(supa.from("leads").delete().eq("id", lead.id));
-  } else {
-    safe(supa.from("leads").upsert(leadToSupa(lead, _ctx.orgId)));
-  }
+  const row = leadToSupa(
+    mode === "delete" && !lead.deleted_at
+      ? { ...lead, deleted_at: new Date().toISOString(), deleted_by: _ctx.userId }
+      : lead,
+    _ctx.orgId,
+  );
+  safe(supa.from("leads").upsert(row));
 }
 
 export function persistLeadsBulk(leads: Lead[]) {
   if (!_ctx.orgId || leads.length === 0) return;
+  leads.forEach((l) => markLocalWrite(l.id));
   const supa = createSupabaseBrowserClient();
   safe(supa.from("leads").upsert(leads.map((l) => leadToSupa(l, _ctx.orgId!))));
 }
@@ -181,4 +221,154 @@ export function persistProject(p: Project, mode: "upsert" | "delete" = "upsert")
   } else {
     safe(supa.from("projects").upsert(projectToSupa(p, _ctx.orgId)));
   }
+}
+
+// ----- Notifications --------------------------------------------------------
+// pushNotification, markNotificationRead, clearNotification all route through
+// these helpers so every browser the recipient has open updates within a
+// realtime round-trip.
+function notificationToSupa(n: Notification, orgId: string) {
+  return {
+    id: n.id,
+    org_id: orgId,
+    user_id: n.user_id,
+    kind: n.kind,
+    title: n.title,
+    body: n.body,
+    link: n.link,
+    read_at: n.read_at,
+    created_at: n.created_at,
+  };
+}
+
+export function persistNotification(n: Notification, mode: "upsert" | "delete" = "upsert") {
+  if (!_ctx.orgId || shouldSkipPersist(n.id)) return;
+  const supa = createSupabaseBrowserClient();
+  if (mode === "delete") {
+    safe(supa.from("notifications").delete().eq("id", n.id));
+  } else {
+    safe(supa.from("notifications").upsert(notificationToSupa(n, _ctx.orgId)));
+  }
+}
+
+export function persistNotificationsBulk(notes: Notification[]) {
+  if (!_ctx.orgId || notes.length === 0) return;
+  notes.forEach((n) => markLocalWrite(n.id));
+  const supa = createSupabaseBrowserClient();
+  safe(supa.from("notifications").upsert(notes.map((n) => notificationToSupa(n, _ctx.orgId!))));
+}
+
+// ----- Profiles (users in store terms) --------------------------------------
+// We sync the mutable fields only — id, org_id, email are immutable post-invite.
+// addUser is intentionally NOT here: creating a real auth user requires the
+// service role (server-side invite endpoint). The store call falls back to a
+// local-only stub with a toast pointing that out.
+export function persistProfile(u: User) {
+  if (!_ctx.orgId || shouldSkipPersist(u.id)) return;
+  const supa = createSupabaseBrowserClient();
+  safe(
+    supa.from("profiles")
+      .update({ full_name: u.full_name, role: u.role, active: u.active })
+      .eq("id", u.id),
+  );
+}
+
+// ----- Org settings ---------------------------------------------------------
+// updateSettings + updateBranding both end up here. Branding lives inside the
+// settings.branding jsonb so it rides the same row update.
+export function persistSettings(s: OrgSettings) {
+  if (!_ctx.orgId) return;
+  const supa = createSupabaseBrowserClient();
+  safe(
+    supa.from("org_settings").upsert({
+      org_id: _ctx.orgId,
+      call_window_start: s.call_window_start,
+      call_window_end: s.call_window_end,
+      boost_tue_thu: s.boost_tue_thu,
+      revival_attempts: s.revival_attempts,
+      old_days: s.old_days,
+      scoring: s.scoring as any,
+      // branding + dispositions + pipeline_stages all live in jsonb cols.
+      // Use a stringified pass-through so the DB doesn't need to know about
+      // every UI knob — the columns are flexible jsonb in 0001_init.
+      ...(s.branding   !== undefined ? { branding: s.branding as any }   : {}),
+      ...(s.dispositions    !== undefined ? { dispositions: s.dispositions as any }    : {}),
+      ...(s.pipeline_stages !== undefined ? { pipeline_stages: s.pipeline_stages as any } : {}),
+    }),
+  );
+}
+
+// ----- Messages -------------------------------------------------------------
+function messageToSupa(m: Message, orgId: string) {
+  return {
+    id: m.id,
+    org_id: orgId,
+    from_user: m.from_user,
+    to_user: m.to_user,
+    body: m.body,
+    lead_id: m.lead_id,
+    project_id: m.project_id,
+    read_at: m.read_at,
+    created_at: m.created_at,
+  };
+}
+
+export function persistMessage(m: Message) {
+  if (!_ctx.orgId || shouldSkipPersist(m.id)) return;
+  const supa = createSupabaseBrowserClient();
+  safe(supa.from("messages").upsert(messageToSupa(m, _ctx.orgId)));
+}
+
+export function persistMessagesBulk(msgs: Message[]) {
+  if (!_ctx.orgId || msgs.length === 0) return;
+  msgs.forEach((m) => markLocalWrite(m.id));
+  const supa = createSupabaseBrowserClient();
+  safe(supa.from("messages").upsert(msgs.map((m) => messageToSupa(m, _ctx.orgId!))));
+}
+
+// ----- Update Requests ------------------------------------------------------
+function updateRequestToSupa(r: UpdateRequest, orgId: string) {
+  return {
+    id: r.id,
+    org_id: orgId,
+    requester_id: r.requester_id,
+    agent_id: r.agent_id,
+    lead_id: r.lead_id,
+    project_id: r.project_id,
+    question: r.question,
+    reply: r.reply,
+    status: r.status as any,
+    due_at: r.due_at,
+    answered_at: r.answered_at,
+    created_at: r.created_at,
+  };
+}
+
+export function persistUpdateRequest(r: UpdateRequest) {
+  if (!_ctx.orgId || shouldSkipPersist(r.id)) return;
+  const supa = createSupabaseBrowserClient();
+  safe(supa.from("update_requests").upsert(updateRequestToSupa(r, _ctx.orgId)));
+}
+
+// ----- Activity Events ------------------------------------------------------
+// Activity is high-volume — every lead update / call log fires one. We use a
+// straight insert (not upsert) since events are append-only and never edited.
+function activityToSupa(e: ActivityEvent, orgId: string) {
+  return {
+    id: e.id,
+    org_id: orgId,
+    actor_id: e.actor_id,
+    kind: e.kind,
+    target_table: e.target_table,
+    target_id: e.target_id,
+    payload: e.payload as any,
+    created_at: e.created_at,
+  };
+}
+
+export function persistActivity(e: ActivityEvent) {
+  if (!_ctx.orgId) return;
+  markLocalWrite(e.id);
+  const supa = createSupabaseBrowserClient();
+  safe(supa.from("activity_events").insert(activityToSupa(e, _ctx.orgId)));
 }

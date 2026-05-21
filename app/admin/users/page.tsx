@@ -18,7 +18,7 @@ export default function AdminUsersPage() {
   const leads = useStore((s) => s.leads);
   const history = useStore((s) => s.history);
   const tasks = useStore((s) => s.tasks);
-  const addUser = useStore((s) => s.addUser);
+  const inviteUser = useStore((s) => s.inviteUser);
   const updateUser = useStore((s) => s.updateUser);
   const deactivateUser = useStore((s) => s.deactivateUser);
 
@@ -26,14 +26,21 @@ export default function AdminUsersPage() {
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [role, setRole] = React.useState<"admin" | "agent">("agent");
+  const [submitting, setSubmitting] = React.useState(false);
 
-  const submit = () => {
+  const submit = async () => {
     if (!name.trim() || !email.trim()) {
       toast.error("Name and email required");
       return;
     }
-    addUser({ full_name: name, email, role, active: true });
-    toast.success(`Added ${name}`);
+    setSubmitting(true);
+    const res = await inviteUser({ full_name: name.trim(), email: email.trim(), role });
+    setSubmitting(false);
+    if (!res.ok) {
+      toast.error("Invite failed", { description: res.error });
+      return;
+    }
+    toast.success(`Invited ${name}`, { description: `Sign-in email sent to ${email}` });
     setOpen(false);
     setName(""); setEmail(""); setRole("agent");
   };
@@ -45,7 +52,7 @@ export default function AdminUsersPage() {
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight flex items-center gap-2"><UserCog className="h-5 w-5 sm:h-6 sm:w-6" /> Users</h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-1">{users.length} users · {users.filter(u => u.active).length} active</p>
         </div>
-        <Button size="sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" /> Add user</Button>
+        <Button size="sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1" /> Invite user</Button>
       </div>
 
       <Card>
@@ -128,19 +135,19 @@ export default function AdminUsersPage() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Add user</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Invite user</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div>
               <Label>Full name</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1.5" />
+              <Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1.5" disabled={submitting} />
             </div>
             <div>
               <Label>Email</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" />
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1.5" disabled={submitting} />
             </div>
             <div>
               <Label>Role</Label>
-              <Select value={role} onValueChange={(v: any) => setRole(v)}>
+              <Select value={role} onValueChange={(v: any) => setRole(v)} disabled={submitting}>
                 <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="agent">Agent</SelectItem>
@@ -148,10 +155,13 @@ export default function AdminUsersPage() {
                 </SelectContent>
               </Select>
             </div>
+            <p className="text-xs text-muted-foreground">
+              A sign-in email is sent to the address. The user shows up here once they accept.
+            </p>
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={submit}>Add</Button>
+            <Button variant="ghost" onClick={() => setOpen(false)} disabled={submitting}>Cancel</Button>
+            <Button onClick={submit} disabled={submitting}>{submitting ? "Sending invite…" : "Send invite"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

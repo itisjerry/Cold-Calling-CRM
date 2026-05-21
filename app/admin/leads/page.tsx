@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useStore } from "@/lib/store";
 import { cn, initials, relativeTime, daysSince, formatPhone, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
+import { categoryColor, SERVICE_CATEGORIES } from "@/lib/lead-taxonomy";
 import { scoreLead } from "@/lib/scoring";
 import { LocalTime } from "@/components/leads/local-time";
 import {
@@ -17,6 +18,8 @@ import {
   Download, Sparkles,
 } from "lucide-react";
 import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
+import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
+import { RECYCLE_REASONS } from "@/lib/lead-taxonomy";
 import { EditLeadPhoneInline } from "@/components/admin/edit-lead-phone-inline";
 import Papa from "papaparse";
 import { toast } from "sonner";
@@ -40,11 +43,13 @@ export default function AdminAllLeadsPage() {
   const [ownerFilter, setOwnerFilter] = React.useState<string>("all");
   const [tempFilter, setTempFilter] = React.useState<string>("all");
   const [statusFilter, setStatusFilter] = React.useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [phoneFilter, setPhoneFilter] = React.useState<"all" | "with_phone" | "no_phone">(
     searchParams.get("filter") === "no_phone" ? "no_phone" : "all"
   );
   const [selected, setSelected] = React.useState<string[]>([]);
   const [pushOpen, setPushOpen] = React.useState(false);
+  const [recycleOpen, setRecycleOpen] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<ViewMode>("admin");
   const bulkUpdate = useStore((s) => s.bulkUpdate);
   const bulkDelete = useStore((s) => s.bulkDelete);
@@ -72,6 +77,7 @@ export default function AdminAllLeadsPage() {
       if (ownerFilter !== "all" && ownerFilter !== "unassigned" && l.owner_id !== ownerFilter) return false;
       if (tempFilter !== "all" && l.temperature !== tempFilter) return false;
       if (statusFilter !== "all" && l.status !== statusFilter) return false;
+      if (categoryFilter !== "all" && (l.service_category ?? "(none)") !== categoryFilter) return false;
       if (phoneFilter === "no_phone" && l.phone?.trim()) return false;
       if (phoneFilter === "with_phone" && !l.phone?.trim()) return false;
       return true;
@@ -85,7 +91,7 @@ export default function AdminAllLeadsPage() {
       return scored as (typeof xs[0] & { _score: number })[];
     }
     return xs as (typeof xs[0] & { _score?: number })[];
-  }, [leads, query, ownerFilter, tempFilter, statusFilter, phoneFilter, viewMode, settings]);
+  }, [leads, query, ownerFilter, tempFilter, statusFilter, categoryFilter, phoneFilter, viewMode, settings]);
 
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -156,9 +162,7 @@ export default function AdminAllLeadsPage() {
             <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setPushOpen(true)}>
               <UserPlus className="h-3.5 w-3.5 mr-1" /> Push to agent
             </Button>
-            <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => {
-              if (confirm(`Delete ${selected.length} leads?`)) { bulkDelete(selected); setSelected([]); toast.success("Deleted"); }
-            }}>Delete</Button>
+            <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setRecycleOpen(true)}>Recycle</Button>
           </div>
         </div>
       )}
@@ -205,6 +209,16 @@ export default function AdminAllLeadsPage() {
               <SelectItem value="Qualified">Qualified</SelectItem>
               <SelectItem value="Not Interested">Not Interested</SelectItem>
               <SelectItem value="Dead">Dead</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger className="w-[160px]"><SelectValue placeholder="Category" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All categories</SelectItem>
+              {SERVICE_CATEGORIES.map((c) => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
+              ))}
+              <SelectItem value="(none)">— uncategorized</SelectItem>
             </SelectContent>
           </Select>
           <Select value={phoneFilter} onValueChange={(v) => setPhoneFilter(v as any)}>
@@ -263,6 +277,13 @@ export default function AdminAllLeadsPage() {
                           <LeadName name={l.name} />
                         </Link>
                         <div className="text-xs text-muted-foreground">{l.company ?? "—"}</div>
+                        {l.service_category && (
+                          <div className="mt-1">
+                            <span className={cn("inline-flex rounded-md border px-1.5 py-0 text-[10px] font-medium", categoryColor(l.service_category))}>
+                              {l.service_category}
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="p-3">
                         {owner ? (
@@ -409,6 +430,20 @@ export default function AdminAllLeadsPage() {
       </Card>
 
       <PushLeadDialog open={pushOpen} onOpenChange={setPushOpen} leadIds={selected} />
+      <ReasonPickerDialog
+        open={recycleOpen}
+        onOpenChange={setRecycleOpen}
+        title="Move to Recycle Bin"
+        description="They'll stop appearing in any view but stay in the system so future imports can't re-add them."
+        contextLine={`${selected.length} lead${selected.length === 1 ? "" : "s"} selected`}
+        presets={RECYCLE_REASONS}
+        confirmLabel={`Recycle ${selected.length}`}
+        onConfirm={(reason) => {
+          bulkDelete(selected, reason);
+          toast.success(`Moved ${selected.length} to Recycle Bin`);
+          setSelected([]);
+        }}
+      />
     </div>
   );
 }

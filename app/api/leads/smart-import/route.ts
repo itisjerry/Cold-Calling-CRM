@@ -78,24 +78,82 @@ export async function POST(req: Request) {
     return true;
   });
 
-  // Check against existing leads in this org for duplicates.
-  const existingKeys = new Set<string>();
+  // Check against existing leads in this org for duplicates. We look at *every*
+  // lead — active, sandboxed, Not Interested, recycle bin — so the same phone
+  // number can't be re-imported under a different agent or after a soft-delete.
+  type ExistingRow = {
+    id: string;
+    name: string | null;
+    company: string | null;
+    owner_id: string | null;
+    status: string | null;
+    sandboxed: boolean | null;
+    deleted_at: string | null;
+    phone_normalized: string | null;
+    email: string | null;
+  };
+  type DupInfo = {
+    location: "recycled" | "sandbox" | "not_interested" | "admin_queue" | "active";
+    location_label: string;
+    owner_id: string | null;
+    name: string | null;
+    company: string | null;
+  };
+  const existingByPhone = new Map<string, ExistingRow>();
+  const existingByEmail = new Map<string, ExistingRow>();
   if (profile?.org_id) {
     const { data } = await supa
       .from("leads")
-      .select("phone_normalized,email")
+      .select("id,name,company,owner_id,status,sandboxed,deleted_at,phone_normalized,email")
       .eq("org_id", profile.org_id);
-    (data ?? []).forEach((r: any) => {
-      if (r.phone_normalized) existingKeys.add(`p:${r.phone_normalized}`);
-      if (r.email) existingKeys.add(`e:${r.email.toLowerCase().trim()}`);
+    (data as ExistingRow[] ?? []).forEach((r) => {
+      if (r.phone_normalized) existingByPhone.set(r.phone_normalized, r);
+      if (r.email) existingByEmail.set(r.email.toLowerCase().trim(), r);
     });
+  }
+
+  // Resolve agent names so the admin sees "owned by Sarah" instead of a uuid.
+  const ownerIds = new Set<string>();
+  existingByPhone.forEach((r) => { if (r.owner_id) ownerIds.add(r.owner_id); });
+  existingByEmail.forEach((r) => { if (r.owner_id) ownerIds.add(r.owner_id); });
+  const ownerNames = new Map<string, string>();
+  if (ownerIds.size > 0) {
+    const { data } = await supa
+      .from("profiles")
+      .select("id,full_name")
+      .in("id", Array.from(ownerIds));
+    (data ?? []).forEach((p: any) => { if (p.full_name) ownerNames.set(p.id, p.full_name); });
+  }
+
+  function classify(r: ExistingRow): DupInfo {
+    let location: DupInfo["location"];
+    let label: string;
+    const owner = r.owner_id ? (ownerNames.get(r.owner_id) ?? "an agent") : null;
+    if (r.deleted_at) {
+      location = "recycled";
+      label = "Recycle Bin";
+    } else if (r.status === "Not Interested") {
+      location = "not_interested";
+      label = owner ? `Not Interested · ${owner}` : "Not Interested";
+    } else if (r.sandboxed) {
+      location = "sandbox";
+      label = owner ? `Sandbox · ${owner}` : "Sandbox";
+    } else if (!r.owner_id) {
+      location = "admin_queue";
+      label = "Admin queue";
+    } else {
+      location = "active";
+      label = `Active · ${owner ?? "an agent"}`;
+    }
+    return { location, location_label: label, owner_id: r.owner_id, name: r.name, company: r.company };
   }
 
   const annotated = deduped.map((l) => {
     const pNorm = l.phone?.replace(/\D/g, "").slice(-10) ?? null;
     const eNorm = l.email?.toLowerCase().trim() ?? null;
-    const isDup = (pNorm && existingKeys.has(`p:${pNorm}`)) || (eNorm && existingKeys.has(`e:${eNorm}`));
-    return { ...l, _duplicate: !!isDup };
+    const match = (pNorm && existingByPhone.get(pNorm)) || (eNorm && existingByEmail.get(eNorm)) || null;
+    if (!match) return { ...l, _duplicate: false as const };
+    return { ...l, _duplicate: true as const, _dup_info: classify(match) };
   });
 
   return NextResponse.json({

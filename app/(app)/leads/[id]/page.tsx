@@ -9,6 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LocalTime } from "@/components/leads/local-time";
 import { QuickLogModal } from "@/components/leads/quick-log-modal";
+import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
+import { RECYCLE_REASONS, SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
 import { CallButton } from "@/components/leads/call-button";
 import { SmsThread } from "@/components/leads/sms-thread";
 import { RecordingPlayer } from "@/components/leads/recording-player";
@@ -31,6 +33,7 @@ export default function LeadDetailPage() {
   const lead = leads.find((l) => l.id === params.id);
   const isAdmin = useIsAdmin();
   const [quickOpen, setQuickOpen] = React.useState(false);
+  const [recycleOpen, setRecycleOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [calls, setCalls] = React.useState<any[]>([]);
 
@@ -101,6 +104,33 @@ export default function LeadDetailPage() {
             <div className="flex items-center gap-2 min-w-0"><Building className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{lead.industry || "—"}</span></div>
             <div className="flex items-center gap-2 min-w-0"><MapPin className="h-4 w-4 text-muted-foreground shrink-0" /><LocalTime timezone={lead.timezone} city={lead.city} state={lead.state} compact /></div>
             <div className="flex items-center gap-2 min-w-0"><Briefcase className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{lead.service_interest || "—"}</span></div>
+            <div className="flex items-center gap-2 min-w-0">
+              <Star className="h-4 w-4 text-muted-foreground shrink-0" />
+              {isAdmin ? (
+                <select
+                  value={lead.service_category ?? ""}
+                  onChange={(e) => updateLead(lead.id, { service_category: e.target.value || null })}
+                  className={cn(
+                    "rounded-md border px-2 py-0.5 text-xs font-medium",
+                    lead.service_category ? categoryColor(lead.service_category) : "border-border bg-muted/30 text-muted-foreground",
+                  )}
+                >
+                  <option value="">— uncategorized</option>
+                  {SERVICE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              ) : lead.service_category ? (
+                <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-medium", categoryColor(lead.service_category))}>
+                  {lead.service_category}
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">— uncategorized</span>
+              )}
+            </div>
+            {lead.sandbox_reason && (
+              <div className="rounded-md bg-amber-500/10 border border-amber-500/30 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400">
+                <span className="font-medium">In Sandbox:</span> {lead.sandbox_reason}
+              </div>
+            )}
             <div className="pt-3 border-t grid grid-cols-2 gap-3">
               <div><div className="text-xs text-muted-foreground">Status</div><div className={cn("inline-flex mt-1 rounded-md px-2 py-0.5 text-xs font-medium", STATUS_COLORS[lead.status])}>{lead.status}</div></div>
               <div>
@@ -131,7 +161,13 @@ export default function LeadDetailPage() {
               <CallButton phone={lead.phone} leadId={lead.id} className="flex-1" label="Call" />
               <Button variant="outline" onClick={() => setQuickOpen(true)}>Log</Button>
               {isAdmin && (
-                <Button variant="outline" onClick={() => { if (confirm("Delete this lead?")) { deleteLead(lead.id); router.push("/leads"); }}}><Trash2 className="h-4 w-4" /></Button>
+                <Button
+                  variant="outline"
+                  title="Move to Recycle Bin"
+                  onClick={() => setRecycleOpen(true)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
               )}
             </div>
           </CardContent>
@@ -228,6 +264,20 @@ export default function LeadDetailPage() {
       </div>
 
       <QuickLogModal open={quickOpen} onOpenChange={setQuickOpen} lead={lead} />
+      <ReasonPickerDialog
+        open={recycleOpen}
+        onOpenChange={setRecycleOpen}
+        title="Move to Recycle Bin"
+        description="The lead stays in the system so a future import can't accidentally re-add the same number. Pick a reason so it's filterable later."
+        contextLine={`${lead.name}${lead.company ? ` · ${lead.company}` : ""}`}
+        presets={RECYCLE_REASONS}
+        confirmLabel="Recycle"
+        onConfirm={(reason) => {
+          deleteLead(lead.id, reason);
+          toast.success("Moved to Recycle Bin");
+          router.push("/leads");
+        }}
+      />
     </div>
   );
 }

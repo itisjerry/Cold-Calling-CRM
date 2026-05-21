@@ -102,6 +102,21 @@ export interface Lead {
   sandboxed: boolean;
   /** Reason captured when status set to "Not Interested". */
   not_interested_reason: string | null;
+  /** Short, filterable category of work the lead actually needs — "Web Design",
+   *  "SEO", "SMM", etc. AI auto-fills on import; admin can override. */
+  service_category: string | null;
+  /** Why this lead was sandboxed. Auto-sandbox writes "Reached max attempts";
+   *  a manual sandbox lets the user pick from presets or type a custom note. */
+  sandbox_reason: string | null;
+  /** Why this lead was sent to the Recycle Bin. Captured at delete time so the
+   *  admin can later filter the bin by reason. */
+  deleted_reason: string | null;
+  /** Soft-delete marker. Set when admin moves the lead to the Recycle Bin.
+   *  Deleted leads are hidden from every normal view but stay in the DB so
+   *  future imports can still detect them as duplicates. Null = active. */
+  deleted_at: string | null;
+  /** Admin who soft-deleted the lead. Null if never deleted. */
+  deleted_by: string | null;
   created_at: string;
   updated_at: string;
 }

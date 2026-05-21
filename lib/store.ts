@@ -17,6 +17,8 @@ import { scheduleNextAttempt } from "./lead-scheduler";
 import { SAMPLE_USERS } from "./sample-data";
 import {
   persistLead, persistLeadsBulk, persistHistory, persistTask, persistReminder, persistProject,
+  persistNotification, persistNotificationsBulk, persistProfile, persistSettings, syncContext,
+  persistMessage, persistMessagesBulk, persistUpdateRequest, persistActivity,
 } from "./supabase-sync-bridge";
 
 export const isSupabaseConfigured =
@@ -30,6 +32,9 @@ interface StoreState {
 
   // core entities
   leads: Lead[];
+  /** Soft-deleted leads. Hidden from every normal view but kept in memory so
+   *  the Recycle Bin page can render them and so dedupe lookups still see them. */
+  recycledLeads: Lead[];
   history: LeadHistory[];
   projects: Project[];
   tasks: Task[];
@@ -48,6 +53,9 @@ interface StoreState {
   signIn: (id: string) => void;
   signOut: () => void;
   addUser: (u: Partial<User>) => User;
+  /** Real invite path. Server creates the auth user + profile row, then
+   *  realtime broadcasts the new profile to every connected client. */
+  inviteUser: (u: { full_name: string; email: string; role: "admin" | "agent" }) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
   updateUser: (id: string, patch: Partial<User>) => void;
   deactivateUser: (id: string) => void;
 
@@ -56,7 +64,7 @@ interface StoreState {
 
   // Supabase sync
   hydrateFromSupabase: (data: {
-    leads?: Lead[]; history?: LeadHistory[]; projects?: Project[];
+    leads?: Lead[]; recycledLeads?: Lead[]; history?: LeadHistory[]; projects?: Project[];
     tasks?: Task[]; reminders?: Reminder[];
   }) => void;
   applyRealtime: (table: string, event: "INSERT" | "UPDATE" | "DELETE", row: any) => void;
@@ -65,9 +73,17 @@ interface StoreState {
   addLead: (lead: Partial<Lead>) => Lead;
   addLeadsBulk: (leads: Partial<Lead>[]) => number;
   updateLead: (id: string, patch: Partial<Lead>) => void;
-  deleteLead: (id: string) => void;
+  /** Soft-delete: marks deleted_at and moves the lead to recycledLeads. The
+   *  reason is shown in the Recycle Bin so admins can filter by why a lead
+   *  was thrown out. */
+  deleteLead: (id: string, reason?: string) => void;
   bulkUpdate: (ids: string[], patch: Partial<Lead>) => void;
-  bulkDelete: (ids: string[]) => void;
+  /** Soft-delete a batch of leads with a shared reason. */
+  bulkDelete: (ids: string[], reason?: string) => void;
+  /** Move a lead out of the recycle bin back to the active leads list. */
+  restoreLead: (id: string) => void;
+  /** Restore many recycled leads at once. */
+  restoreLeadsBulk: (ids: string[]) => void;
   assignLead: (leadId: string, agentId: string, note?: string) => void;
   assignLeadsBulk: (leadIds: string[], agentId: string) => void;
   roundRobinAssign: (leadIds: string[], agentIds: string[]) => void;
@@ -87,7 +103,7 @@ interface StoreState {
   }) => { next_attempt_at: string | null; rationale: string; sandboxed: boolean };
   markNotInterested: (lead_id: string, reason: string) => void;
   restoreFromSandbox: (lead_id: string) => void;
-  sendToSandbox: (lead_id: string) => void;
+  sendToSandbox: (lead_id: string, reason?: string) => void;
 
   // projects
   addProject: (p: Partial<Project>) => Project;
@@ -186,6 +202,7 @@ export const useStore = create<StoreState>()(
       users: SAMPLE_USERS,
 
       leads: [],
+      recycledLeads: [],
       history: [],
       projects: [],
       tasks: [],
@@ -208,9 +225,11 @@ export const useStore = create<StoreState>()(
       signOut: () => set({ signedIn: false }),
 
       addUser: (u) => {
+        // Demo/local-only path. Real invites must go through inviteUser() so
+        // an auth user actually exists and can sign in.
         const user: User = {
           id: u.id ?? uid("user-"),
-          org_id: "demo",
+          org_id: syncContext().orgId ?? "demo",
           full_name: u.full_name ?? "Unnamed",
           email: u.email ?? "",
           avatar_color: u.avatar_color ?? randomColor(),
@@ -222,11 +241,49 @@ export const useStore = create<StoreState>()(
         return user;
       },
 
-      updateUser: (id, patch) =>
-        set({ users: get().users.map((u) => (u.id === id ? { ...u, ...patch } : u)) }),
+      inviteUser: async ({ full_name, email, role }) => {
+        try {
+          const res = await fetch("/api/users/invite", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ full_name, email, role }),
+          });
+          const body = await res.json();
+          if (!res.ok || !body?.ok) {
+            return { ok: false as const, error: body?.error || `HTTP ${res.status}` };
+          }
+          // Insert optimistically; realtime echo will reconcile if anything
+          // differs (e.g. server-generated created_at).
+          const user: User = {
+            id: body.user.id,
+            org_id: body.user.org_id,
+            full_name: body.user.full_name,
+            email: body.user.email,
+            avatar_color: randomColor(),
+            role: body.user.role,
+            active: body.user.active ?? true,
+            created_at: body.user.created_at,
+          };
+          set({ users: [...get().users.filter((u) => u.id !== user.id), user] });
+          return { ok: true as const, user };
+        } catch (err: any) {
+          return { ok: false as const, error: err?.message || "Network error" };
+        }
+      },
 
-      deactivateUser: (id) =>
-        set({ users: get().users.map((u) => (u.id === id ? { ...u, active: false } : u)) }),
+      updateUser: (id, patch) => {
+        const next = get().users.map((u) => (u.id === id ? { ...u, ...patch } : u));
+        set({ users: next });
+        const updated = next.find((u) => u.id === id);
+        if (updated) persistProfile(updated);
+      },
+
+      deactivateUser: (id) => {
+        const next = get().users.map((u) => (u.id === id ? { ...u, active: false } : u));
+        set({ users: next });
+        const updated = next.find((u) => u.id === id);
+        if (updated) persistProfile(updated);
+      },
 
       loadSampleData: () => {
         // Real-data mode: no dummy seeds. We just mark the workspace as seeded so
@@ -234,6 +291,7 @@ export const useStore = create<StoreState>()(
         // Supabase (or CSV import) at runtime.
         set({
           leads: [],
+          recycledLeads: [],
           history: [],
           projects: [],
           tasks: [],
@@ -248,18 +306,19 @@ export const useStore = create<StoreState>()(
 
       wipe: () =>
         set({
-          leads: [], history: [], projects: [], tasks: [],
+          leads: [], recycledLeads: [], history: [], projects: [], tasks: [],
           reminders: [], updateRequests: [], notifications: [], activity: [],
           seeded: false,
         }),
 
       hydrateFromSupabase: (data) => {
         set({
-          leads:     data.leads     ?? [],
-          history:   data.history   ?? [],
-          projects:  data.projects  ?? [],
-          tasks:     data.tasks     ?? [],
-          reminders: data.reminders ?? [],
+          leads:         data.leads         ?? [],
+          recycledLeads: data.recycledLeads ?? [],
+          history:       data.history       ?? [],
+          projects:      data.projects      ?? [],
+          tasks:         data.tasks         ?? [],
+          reminders:     data.reminders     ?? [],
           seeded: true,
         });
       },
@@ -273,7 +332,11 @@ export const useStore = create<StoreState>()(
         };
 
         if (event === "DELETE") {
-          if (table === "leads")        set({ leads:     remove(get().leads) });
+          // Hard DB delete shouldn't happen for leads anymore (soft delete only),
+          // but if it does we drop the row from both buckets defensively.
+          if (table === "leads") {
+            set({ leads: remove(get().leads), recycledLeads: remove(get().recycledLeads) });
+          }
           else if (table === "lead_history") set({ history:   remove(get().history) });
           else if (table === "projects")     set({ projects:  remove(get().projects) });
           else if (table === "tasks")        set({ tasks:     remove(get().tasks) });
@@ -301,10 +364,28 @@ export const useStore = create<StoreState>()(
             next_attempt_at: row.next_attempt_at ?? null,
             sandboxed: row.sandboxed ?? false,
             not_interested_reason: row.not_interested_reason ?? null,
+            service_category: row.service_category ?? null,
+            sandbox_reason: row.sandbox_reason ?? null,
+            deleted_reason: row.deleted_reason ?? null,
+            deleted_at: row.deleted_at ?? null,
+            deleted_by: row.deleted_by ?? null,
             created_at: row.created_at ?? nowIso(),
             updated_at: row.updated_at ?? nowIso(),
           };
-          set({ leads: upsert(get().leads, mapped) });
+          // Route the row to the right bucket. A soft-delete arrives as an
+          // UPDATE with deleted_at set — we must move it out of `leads` and
+          // into `recycledLeads`. A restore is the reverse.
+          if (mapped.deleted_at) {
+            set({
+              leads: remove(get().leads),
+              recycledLeads: upsert(get().recycledLeads, mapped),
+            });
+          } else {
+            set({
+              leads: upsert(get().leads, mapped),
+              recycledLeads: remove(get().recycledLeads),
+            });
+          }
         } else if (table === "lead_history") {
           const mapped: LeadHistory = {
             id: row.id, lead_id: row.lead_id, org_id: row.org_id,
@@ -346,6 +427,72 @@ export const useStore = create<StoreState>()(
             created_at: row.created_at ?? nowIso(),
           };
           set({ notifications: upsert(get().notifications, mapped) });
+        } else if (table === "profiles") {
+          // Profile rows arrive when an admin renames/role-changes/deactivates
+          // a user, or when a brand-new agent gets invited. We merge by id —
+          // avatar_color is UI-derived so we preserve any existing value.
+          const existing = get().users.find((u) => u.id === row.id);
+          const mapped: User = {
+            id: row.id,
+            org_id: row.org_id ?? existing?.org_id ?? "",
+            full_name: row.full_name ?? existing?.full_name ?? "Unnamed",
+            email: row.email ?? existing?.email ?? "",
+            avatar_color: existing?.avatar_color ?? "#6366f1",
+            role: (row.role ?? existing?.role ?? "agent") as any,
+            active: row.active ?? existing?.active ?? true,
+            created_at: row.created_at ?? existing?.created_at ?? nowIso(),
+          };
+          set({ users: upsert(get().users, mapped) });
+        } else if (table === "messages") {
+          const mapped: Message = {
+            id: row.id, org_id: row.org_id,
+            from_user: row.from_user, to_user: row.to_user,
+            body: row.body,
+            lead_id: row.lead_id ?? null, project_id: row.project_id ?? null,
+            read_at: row.read_at ?? null,
+            created_at: row.created_at ?? nowIso(),
+          };
+          set({ messages: upsert(get().messages, mapped) });
+        } else if (table === "update_requests") {
+          const mapped: UpdateRequest = {
+            id: row.id, org_id: row.org_id,
+            requester_id: row.requester_id, agent_id: row.agent_id,
+            lead_id: row.lead_id ?? null, project_id: row.project_id ?? null,
+            question: row.question, reply: row.reply ?? null,
+            status: row.status ?? "pending",
+            due_at: row.due_at ?? null, answered_at: row.answered_at ?? null,
+            created_at: row.created_at ?? nowIso(),
+          };
+          set({ updateRequests: upsert(get().updateRequests, mapped) });
+        } else if (table === "activity_events") {
+          const mapped: ActivityEvent = {
+            id: row.id, org_id: row.org_id, actor_id: row.actor_id ?? null,
+            kind: row.kind,
+            target_table: row.target_table ?? null,
+            target_id: row.target_id ?? null,
+            payload: row.payload ?? {},
+            created_at: row.created_at ?? nowIso(),
+          };
+          // Cap at 500 to keep memory bounded.
+          const next = upsert(get().activity, mapped).slice(0, 500);
+          set({ activity: next });
+        } else if (table === "org_settings") {
+          // Settings is a single row keyed by org_id — merge the incoming
+          // patch over the existing client state so jsonb cols that arrive
+          // null don't trash whatever the UI was showing.
+          set((s) => {
+            const merged = { ...s.settings };
+            if (row.call_window_start != null) merged.call_window_start = row.call_window_start;
+            if (row.call_window_end   != null) merged.call_window_end   = row.call_window_end;
+            if (row.boost_tue_thu     != null) merged.boost_tue_thu     = row.boost_tue_thu;
+            if (row.revival_attempts  != null) merged.revival_attempts  = row.revival_attempts;
+            if (row.old_days          != null) merged.old_days          = row.old_days;
+            if (row.scoring)         merged.scoring         = row.scoring;
+            if (row.branding)        merged.branding        = row.branding;
+            if (row.dispositions)    merged.dispositions    = row.dispositions;
+            if (row.pipeline_stages) merged.pipeline_stages = row.pipeline_stages;
+            return { settings: merged };
+          });
         }
       },
 
@@ -383,6 +530,11 @@ export const useStore = create<StoreState>()(
           next_attempt_at: lead.next_attempt_at ?? null,
           sandboxed: lead.sandboxed ?? false,
           not_interested_reason: lead.not_interested_reason ?? null,
+          service_category: lead.service_category ?? null,
+          sandbox_reason: lead.sandbox_reason ?? null,
+          deleted_reason: lead.deleted_reason ?? null,
+          deleted_at: null,
+          deleted_by: null,
           created_at: lead.created_at ?? nowIso(),
           updated_at: nowIso(),
         };
@@ -428,6 +580,11 @@ export const useStore = create<StoreState>()(
             next_attempt_at: null,
             sandboxed: false,
             not_interested_reason: null,
+            service_category: lead.service_category ?? null,
+            sandbox_reason: null,
+            deleted_reason: null,
+            deleted_at: null,
+            deleted_by: null,
             created_at: nowIso(),
             updated_at: nowIso(),
           } as Lead;
@@ -445,13 +602,30 @@ export const useStore = create<StoreState>()(
         if (updated) persistLead(updated);
       },
 
-      deleteLead: (id) => {
+      deleteLead: (id, reason) => {
         const victim = get().leads.find((l) => l.id === id);
+        if (!victim) return;
+        // Soft-delete: keep the lead in the DB (and in memory under recycledLeads)
+        // so future imports can still detect it as a duplicate.
+        const recycled: Lead = {
+          ...victim,
+          deleted_at: nowIso(),
+          deleted_by: get().currentUserId || null,
+          deleted_reason: reason?.trim() || victim.deleted_reason || null,
+          updated_at: nowIso(),
+        };
         set({
           leads: get().leads.filter((l) => l.id !== id),
-          history: get().history.filter((h) => h.lead_id !== id),
+          recycledLeads: [recycled, ...get().recycledLeads.filter((l) => l.id !== id)],
         });
-        if (victim) persistLead(victim, "delete");
+        persistLead(recycled);
+        get().addHistory({
+          lead_id: id,
+          type: "status",
+          disposition: null,
+          note: `Moved to Recycle Bin${reason ? ` — ${reason}` : ""}`,
+        });
+        get().logActivity({ kind: "lead_recycled", target_table: "leads", target_id: id, payload: { name: victim.name, reason: reason ?? null } });
       },
 
       bulkUpdate: (ids, patch) => {
@@ -460,14 +634,52 @@ export const useStore = create<StoreState>()(
         set({ leads: next });
         next.filter((l) => set2.has(l.id)).forEach((l) => persistLead(l));
       },
-      bulkDelete: (ids) => {
+      bulkDelete: (ids, reason) => {
         const set2 = new Set(ids);
         const victims = get().leads.filter((l) => set2.has(l.id));
+        if (victims.length === 0) return;
+        const actor = get().currentUserId || null;
+        const stamp = nowIso();
+        const trimmed = reason?.trim() || null;
+        const recycled = victims.map((v) => ({
+          ...v,
+          deleted_at: stamp,
+          deleted_by: actor,
+          deleted_reason: trimmed || v.deleted_reason || null,
+          updated_at: stamp,
+        }));
         set({
           leads: get().leads.filter((l) => !set2.has(l.id)),
-          history: get().history.filter((h) => !set2.has(h.lead_id)),
+          recycledLeads: [...recycled, ...get().recycledLeads.filter((l) => !set2.has(l.id))],
         });
-        victims.forEach((v) => persistLead(v, "delete"));
+        persistLeadsBulk(recycled);
+        get().logActivity({ kind: "leads_recycled", payload: { count: recycled.length, reason: trimmed } });
+      },
+
+      restoreLead: (id) => {
+        const victim = get().recycledLeads.find((l) => l.id === id);
+        if (!victim) return;
+        const restored: Lead = { ...victim, deleted_at: null, deleted_by: null, updated_at: nowIso() };
+        set({
+          recycledLeads: get().recycledLeads.filter((l) => l.id !== id),
+          leads: [restored, ...get().leads.filter((l) => l.id !== id)],
+        });
+        persistLead(restored);
+        get().logActivity({ kind: "lead_restored", target_table: "leads", target_id: id, payload: { name: victim.name } });
+      },
+
+      restoreLeadsBulk: (ids) => {
+        const set2 = new Set(ids);
+        const victims = get().recycledLeads.filter((l) => set2.has(l.id));
+        if (victims.length === 0) return;
+        const stamp = nowIso();
+        const restored = victims.map((v) => ({ ...v, deleted_at: null, deleted_by: null, updated_at: stamp }));
+        set({
+          recycledLeads: get().recycledLeads.filter((l) => !set2.has(l.id)),
+          leads: [...restored, ...get().leads.filter((l) => !set2.has(l.id))],
+        });
+        persistLeadsBulk(restored);
+        get().logActivity({ kind: "leads_restored", payload: { count: restored.length } });
       },
 
       assignLead: (leadId, agentId, note) => {
@@ -628,6 +840,11 @@ export const useStore = create<StoreState>()(
           next_attempt_at: result.next_attempt_at,
           sandboxed: result.sandboxed,
         };
+        // Auto-sandbox = attempts exhausted. Stamp a default reason so the
+        // Sandbox view can show "why is this here?" without manual input.
+        if (result.sandboxed && !lead.sandboxed) {
+          patch.sandbox_reason = lead.sandbox_reason || `Reached max attempts (${lead.attempts + 1} calls, last: ${input.disposition})`;
+        }
         if (input.disposition === "Callback Requested" && input.callback_at) {
           patch.next_callback_at = input.callback_at;
         }
@@ -682,13 +899,24 @@ export const useStore = create<StoreState>()(
           attempts: 0,
           status: "New",
           next_attempt_at: null,
+          sandbox_reason: null,
         });
         get().addHistory({ lead_id, type: "status", disposition: null, note: "Restored from Sandbox — attempts reset to 0." });
       },
 
-      sendToSandbox: (lead_id) => {
-        get().updateLead(lead_id, { sandboxed: true, next_attempt_at: null });
-        get().addHistory({ lead_id, type: "status", disposition: null, note: "Manually moved to Sandbox." });
+      sendToSandbox: (lead_id, reason) => {
+        const trimmed = reason?.trim() || null;
+        get().updateLead(lead_id, {
+          sandboxed: true,
+          next_attempt_at: null,
+          sandbox_reason: trimmed,
+        });
+        get().addHistory({
+          lead_id,
+          type: "status",
+          disposition: null,
+          note: `Manually moved to Sandbox${trimmed ? ` — ${trimmed}` : ""}`,
+        });
       },
 
       addProject: (p) => {
@@ -833,8 +1061,8 @@ export const useStore = create<StoreState>()(
       createUpdateRequest: (r) => {
         const actor = get().currentUserId;
         const ur: UpdateRequest = {
-          id: uid("ur-"),
-          org_id: "demo",
+          id: realUuid(),
+          org_id: syncContext().orgId ?? "demo",
           requester_id: r.requester_id ?? actor,
           agent_id: r.agent_id,
           lead_id: r.lead_id ?? null,
@@ -847,6 +1075,7 @@ export const useStore = create<StoreState>()(
           created_at: nowIso(),
         };
         set({ updateRequests: [ur, ...get().updateRequests] });
+        persistUpdateRequest(ur);
         get().pushNotification({
           user_id: ur.agent_id,
           kind: "update_request",
@@ -865,11 +1094,11 @@ export const useStore = create<StoreState>()(
       replyUpdateRequest: (id, reply) => {
         const ur = get().updateRequests.find((r) => r.id === id);
         if (!ur) return;
+        const next: UpdateRequest = { ...ur, reply, status: "answered", answered_at: nowIso() };
         set({
-          updateRequests: get().updateRequests.map((r) =>
-            r.id === id ? { ...r, reply, status: "answered", answered_at: nowIso() } : r
-          ),
+          updateRequests: get().updateRequests.map((r) => (r.id === id ? next : r)),
         });
+        persistUpdateRequest(next);
         get().pushNotification({
           user_id: ur.requester_id,
           kind: "update_reply",
@@ -884,18 +1113,22 @@ export const useStore = create<StoreState>()(
           payload: { agent: ur.agent_id },
         });
       },
-      acknowledgeUpdateRequest: (id) =>
+      acknowledgeUpdateRequest: (id) => {
+        const ur = get().updateRequests.find((r) => r.id === id);
+        if (!ur) return;
+        const next: UpdateRequest = { ...ur, status: "acknowledged" };
         set({
-          updateRequests: get().updateRequests.map((r) =>
-            r.id === id ? { ...r, status: "acknowledged" } : r
-          ),
-        }),
+          updateRequests: get().updateRequests.map((r) => (r.id === id ? next : r)),
+        });
+        persistUpdateRequest(next);
+      },
 
       pushNotification: (n) => {
+        // Use a real UUID so Supabase's uuid column accepts the insert.
         const note: Notification = {
-          id: uid("n-"),
+          id: realUuid(),
           user_id: n.user_id,
-          org_id: "demo",
+          org_id: syncContext().orgId ?? "demo",
           kind: n.kind,
           title: n.title,
           body: n.body ?? null,
@@ -904,28 +1137,37 @@ export const useStore = create<StoreState>()(
           created_at: nowIso(),
         };
         set({ notifications: [note, ...get().notifications] });
+        persistNotification(note);
         return note;
       },
-      markNotificationRead: (id) =>
-        set({
-          notifications: get().notifications.map((n) =>
-            n.id === id ? { ...n, read_at: nowIso() } : n
-          ),
-        }),
-      markAllNotificationsRead: (userId) =>
-        set({
-          notifications: get().notifications.map((n) =>
-            n.user_id === userId && !n.read_at ? { ...n, read_at: nowIso() } : n
-          ),
-        }),
-      clearNotification: (id) =>
-        set({ notifications: get().notifications.filter((n) => n.id !== id) }),
+      markNotificationRead: (id) => {
+        const next = get().notifications.map((n) =>
+          n.id === id ? { ...n, read_at: nowIso() } : n
+        );
+        set({ notifications: next });
+        const updated = next.find((n) => n.id === id);
+        if (updated) persistNotification(updated);
+      },
+      markAllNotificationsRead: (userId) => {
+        const stamp = nowIso();
+        const next = get().notifications.map((n) =>
+          n.user_id === userId && !n.read_at ? { ...n, read_at: stamp } : n
+        );
+        set({ notifications: next });
+        const touched = next.filter((n) => n.user_id === userId && n.read_at === stamp);
+        if (touched.length) persistNotificationsBulk(touched);
+      },
+      clearNotification: (id) => {
+        const victim = get().notifications.find((n) => n.id === id);
+        set({ notifications: get().notifications.filter((n) => n.id !== id) });
+        if (victim) persistNotification(victim, "delete");
+      },
 
       logActivity: (e) => {
         const actor = get().currentUserId;
         const ev: ActivityEvent = {
-          id: uid("ev-"),
-          org_id: "demo",
+          id: realUuid(),
+          org_id: syncContext().orgId ?? "demo",
           actor_id: e.actor_id ?? actor,
           kind: e.kind,
           target_table: e.target_table ?? null,
@@ -936,6 +1178,7 @@ export const useStore = create<StoreState>()(
         // cap activity log at 500 entries to keep localStorage reasonable
         const trimmed = [ev, ...get().activity].slice(0, 500);
         set({ activity: trimmed });
+        persistActivity(ev);
       },
 
       saveView: (v) => {
@@ -959,8 +1202,8 @@ export const useStore = create<StoreState>()(
       sendMessage: (m) => {
         const actor = get().currentUserId;
         const msg: Message = {
-          id: uid("msg-"),
-          org_id: "demo",
+          id: realUuid(),
+          org_id: syncContext().orgId ?? "demo",
           from_user: actor,
           to_user: m.to_user,
           body: m.body,
@@ -970,6 +1213,7 @@ export const useStore = create<StoreState>()(
           created_at: nowIso(),
         };
         set({ messages: [msg, ...get().messages] });
+        persistMessage(msg);
         get().pushNotification({
           user_id: m.to_user,
           kind: "system",
@@ -979,31 +1223,42 @@ export const useStore = create<StoreState>()(
         });
         return msg;
       },
-      markMessageRead: (id) =>
-        set({
-          messages: get().messages.map((m) =>
-            m.id === id ? { ...m, read_at: nowIso() } : m
-          ),
-        }),
+      markMessageRead: (id) => {
+        const next = get().messages.map((m) =>
+          m.id === id ? { ...m, read_at: nowIso() } : m
+        );
+        set({ messages: next });
+        const updated = next.find((m) => m.id === id);
+        if (updated) persistMessage(updated);
+      },
       markThreadRead: (otherUserId) => {
         const me = get().currentUserId;
-        set({
-          messages: get().messages.map((m) =>
-            m.from_user === otherUserId && m.to_user === me && !m.read_at
-              ? { ...m, read_at: nowIso() }
-              : m
-          ),
-        });
+        const stamp = nowIso();
+        const next = get().messages.map((m) =>
+          m.from_user === otherUserId && m.to_user === me && !m.read_at
+            ? { ...m, read_at: stamp }
+            : m
+        );
+        set({ messages: next });
+        const touched = next.filter(
+          (m) => m.from_user === otherUserId && m.to_user === me && m.read_at === stamp,
+        );
+        if (touched.length) persistMessagesBulk(touched);
       },
 
-      updateSettings: (patch) => set({ settings: { ...get().settings, ...patch } }),
-      updateBranding: (patch) =>
-        set({
-          settings: {
-            ...get().settings,
-            branding: { ...(get().settings.branding ?? DEFAULT_BRANDING), ...patch },
-          },
-        }),
+      updateSettings: (patch) => {
+        const next = { ...get().settings, ...patch };
+        set({ settings: next });
+        persistSettings(next);
+      },
+      updateBranding: (patch) => {
+        const next = {
+          ...get().settings,
+          branding: { ...(get().settings.branding ?? DEFAULT_BRANDING), ...patch },
+        };
+        set({ settings: next });
+        persistSettings(next);
+      },
     }),
     {
       name: "helio-crm-store",

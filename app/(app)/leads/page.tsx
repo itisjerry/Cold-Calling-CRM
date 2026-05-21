@@ -15,6 +15,8 @@ import { AddLeadDialog } from "@/components/leads/add-lead-dialog";
 import { QuickLogModal } from "@/components/leads/quick-log-modal";
 import { DateRangeChip } from "@/components/views/date-range-chip";
 import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
+import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
+import { RECYCLE_REASONS, SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
 import { resolveDateRange, withinRange } from "@/lib/date-range";
 import {
   Plus, Upload, Download, Search, Phone, Flame, Snowflake, Thermometer, UserPlus,
@@ -44,12 +46,14 @@ export default function LeadsPage() {
   const [ageF, setAgeF] = React.useState("all");
   const [attF, setAttF] = React.useState("all");
   const [dispF, setDispF] = React.useState("all");
+  const [catF, setCatF] = React.useState("all");
   const [sort, setSort] = React.useState("score");
   const [scope, setScope] = React.useState<Scope>(isAdmin ? "all" : "mine");
   const [range, setRange] = React.useState<DateRange>({ preset: "all_time" });
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [addOpen, setAddOpen] = React.useState(false);
   const [pushOpen, setPushOpen] = React.useState(false);
+  const [recycleOpen, setRecycleOpen] = React.useState(false);
   const [quickLead, setQuickLead] = React.useState<any>(null);
 
   const resolved = resolveDateRange(range);
@@ -98,6 +102,9 @@ export default function LeadsPage() {
     if (dispF !== "all") {
       xs = xs.filter((l) => getLastDisposition(l.id, history) === dispF);
     }
+    if (catF !== "all") {
+      xs = xs.filter((l) => (l.service_category ?? "(none)") === catF);
+    }
     const scored = xs.map((l) => ({ ...l, _score: scoreLead(l, settings.scoring, settings.call_window_start, settings.call_window_end) }));
     if (sort === "score") scored.sort((a, b) => b._score - a._score);
     if (sort === "created") scored.sort((a, b) => +new Date(b.created_at) - +new Date(a.created_at));
@@ -105,7 +112,7 @@ export default function LeadsPage() {
     if (sort === "attempts") scored.sort((a, b) => b.attempts - a.attempts);
     if (sort === "name") scored.sort((a, b) => a.name.localeCompare(b.name));
     return scored;
-  }, [leads, history, scope, range, resolved, search, statusF, tempF, ageF, attF, dispF, sort, settings, me]);
+  }, [leads, history, scope, range, resolved, search, statusF, tempF, ageF, attF, dispF, catF, sort, settings, me]);
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -163,7 +170,8 @@ export default function LeadsPage() {
           (tempF !== "all" ? 1 : 0) +
           (ageF !== "all" ? 1 : 0) +
           (attF !== "all" ? 1 : 0) +
-          (dispF !== "all" ? 1 : 0);
+          (dispF !== "all" ? 1 : 0) +
+          (catF !== "all" ? 1 : 0);
 
         // Agents only ever see their own leads — no "Unassigned" or "All".
         // The scope picker is just a no-op for them; we keep it visible so the
@@ -266,6 +274,17 @@ export default function LeadsPage() {
                     </Select>
                   </div>
                   <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Service category</div>
+                    <Select value={catF} onValueChange={setCatF}>
+                      <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All categories</SelectItem>
+                        {SERVICE_CATEGORIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                        <SelectItem value="(none)">— uncategorized</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Last call</div>
                     <Select value={dispF} onValueChange={setDispF}>
                       <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -281,7 +300,7 @@ export default function LeadsPage() {
                     </Select>
                   </div>
                   {advancedActive > 0 && (
-                    <Button variant="ghost" size="sm" className="w-full" onClick={() => { setStatusF("all"); setTempF("all"); setAgeF("all"); setAttF("all"); setDispF("all"); }}>
+                    <Button variant="ghost" size="sm" className="w-full" onClick={() => { setStatusF("all"); setTempF("all"); setAgeF("all"); setAttF("all"); setDispF("all"); setCatF("all"); }}>
                       Clear filters
                     </Button>
                   )}
@@ -308,6 +327,7 @@ export default function LeadsPage() {
                 {ageF !== "all"    && <FilterChip label={`Age: ${ageF === "new" ? "≤3d" : ageF === "recent" ? "≤14d" : ">30d"}`} onClear={() => setAgeF("all")} />}
                 {attF !== "all"    && <FilterChip label={`Attempts: ${attF}`}  onClear={() => setAttF("all")} />}
                 {dispF !== "all"   && <FilterChip label={`Last: ${dispF}`}     onClear={() => setDispF("all")} />}
+                {catF !== "all"    && <FilterChip label={`Category: ${catF}`}  onClear={() => setCatF("all")} />}
               </div>
             )}
           </Card>
@@ -349,6 +369,13 @@ export default function LeadsPage() {
                         {l.name && l.name !== "Not found" ? l.name : <span className="text-amber-500">No name</span>}
                       </Link>
                       <div className="text-xs text-muted-foreground">{formatPhone(l.phone)}</div>
+                      {l.service_category && (
+                        <div className="mt-1">
+                          <span className={cn("inline-flex rounded-md border px-1.5 py-0 text-[10px] font-medium", categoryColor(l.service_category))}>
+                            {l.service_category}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="p-3 hidden md:table-cell">
                       <div>{l.company}</div>
@@ -414,7 +441,7 @@ export default function LeadsPage() {
               </Button>
             )}
             {isAdmin && (
-              <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => { if (confirm(`Delete ${selected.size} leads?`)) { bulkDelete([...selected]); toast.success("Deleted"); setSelected(new Set()); } }}>Delete</Button>
+              <Button size="sm" variant="ghost" className="shrink-0 text-destructive hover:text-destructive" onClick={() => setRecycleOpen(true)}>Recycle</Button>
             )}
           </div>
         </div>
@@ -423,6 +450,20 @@ export default function LeadsPage() {
       {isAdmin && <AddLeadDialog open={addOpen} onOpenChange={setAddOpen} />}
       <QuickLogModal open={!!quickLead} onOpenChange={(o) => !o && setQuickLead(null)} lead={quickLead} />
       <PushLeadDialog open={pushOpen} onOpenChange={setPushOpen} leadIds={[...selected]} />
+      <ReasonPickerDialog
+        open={recycleOpen}
+        onOpenChange={setRecycleOpen}
+        title="Move to Recycle Bin"
+        description="They'll stop appearing in any view but stay in the system so future imports can't re-add them."
+        contextLine={`${selected.size} lead${selected.size === 1 ? "" : "s"} selected`}
+        presets={RECYCLE_REASONS}
+        confirmLabel={`Recycle ${selected.size}`}
+        onConfirm={(reason) => {
+          bulkDelete([...selected], reason);
+          toast.success(`Moved ${selected.size} to Recycle Bin`);
+          setSelected(new Set());
+        }}
+      />
     </div>
   );
 }

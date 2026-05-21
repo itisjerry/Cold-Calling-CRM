@@ -16,6 +16,7 @@ type IncomingLead = {
   country?: string | null;
   industry?: string | null;
   service_interest?: string | null;
+  service_category?: string | null;
   source?: string | null;
   scenario?: string | null;
   priority?: "urgent" | "high" | "normal" | "low";
@@ -52,7 +53,10 @@ export async function POST(req: Request) {
   let skipped = 0;
   const errors: { name?: string; error: string }[] = [];
 
-  // Pre-fetch existing keys for dedupe.
+  // Pre-fetch existing keys for dedupe. We scan *all* leads in the org —
+  // including soft-deleted (recycle bin), sandboxed, and Not Interested rows —
+  // so an admin can't accidentally re-import a number they've already chosen
+  // to throw away or that another agent already owns.
   const existingKeys = new Set<string>();
   if (body.skip_duplicates !== false) {
     const { data } = await svc.from("leads").select("phone_normalized,email").eq("org_id", profile.org_id);
@@ -94,6 +98,7 @@ export async function POST(req: Request) {
       timezone: resolveTimezone(l.city, l.state, l.country),
       industry: l.industry ?? null,
       service_interest: l.service_interest ?? null,
+      service_category: l.service_category ?? null,
       source: l.source ?? null,
       scenario: l.scenario ?? null,
       priority: (l.priority ?? "normal") as any,

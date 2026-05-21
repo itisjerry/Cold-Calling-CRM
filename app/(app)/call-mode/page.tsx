@@ -13,6 +13,7 @@ import { CallButton } from "@/components/leads/call-button";
 import { CallActionsBar } from "@/components/leads/call-actions-bar";
 import { scoreLead } from "@/lib/scoring";
 import { cn, formatPhone, formatMoney, relativeTime, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
+import { categoryColor } from "@/lib/lead-taxonomy";
 import { callWindowState } from "@/lib/timezones";
 import type { Lead } from "@/types";
 import {
@@ -218,6 +219,11 @@ export default function CallModePage() {
                       current.priority === "normal" && "bg-zinc-500/10 text-zinc-700 border-zinc-300",
                       current.priority === "low"    && "bg-slate-500/10 text-slate-600 border-slate-300",
                     )}>{current.priority}</span>
+                    {current.service_category && (
+                      <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold", categoryColor(current.service_category))}>
+                        {current.service_category}
+                      </span>
+                    )}
                   </div>
                   <div className="text-sm text-muted-foreground mt-0.5 break-words">{current.title} · {current.company}</div>
                   {current.scenario && (

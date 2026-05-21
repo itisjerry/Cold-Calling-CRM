@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Phone, PhoneIncoming, Users, RotateCcw, GitBranch, Briefcase,
   CheckSquare, Calendar, BarChart3, Upload, Settings, Sparkles,
   Shield, Activity, Trophy, FileText, Bell, Inbox, UserCog,
-  AlertTriangle, X as XIcon, MessageSquare,
+  AlertTriangle, X as XIcon, MessageSquare, Trash2,
 } from "lucide-react";
 import { cn, initials } from "@/lib/utils";
 import { useStore, useCurrentUser, useIsAdmin, useUnreadMessageCount } from "@/lib/store";
@@ -59,8 +59,9 @@ const ADMIN_NAV = [
     { href: "/admin/reports",    label: "Reports",         icon: FileText },
   ]},
   { section: "Lead pools", items: [
-    { href: "/sandbox",          label: "Sandbox",        icon: AlertTriangle, badge: "sandbox" as const },
-    { href: "/not-interested",   label: "Not Interested", icon: XIcon, badge: "ni" as const },
+    { href: "/sandbox",              label: "Sandbox",        icon: AlertTriangle, badge: "sandbox" as const },
+    { href: "/not-interested",       label: "Not Interested", icon: XIcon, badge: "ni" as const },
+    { href: "/admin/leads/recycled", label: "Recycle Bin",    icon: Trash2, badge: "recycled" as const },
   ]},
   { section: "Communicate", items: [
     { href: "/messages",   label: "Messages",   icon: MessageSquare, badge: "messages" as const },
@@ -85,6 +86,7 @@ export function Sidebar() {
   const isAdmin = useIsAdmin();
   const currentUser = useCurrentUser();
   const leads = useStore((s) => s.leads);
+  const recycledLeads = useStore((s) => s.recycledLeads);
   const tasks = useStore((s) => s.tasks);
   const reminders = useStore((s) => s.reminders);
   const updateRequests = useStore((s) => s.updateRequests);
@@ -134,6 +136,7 @@ export function Sidebar() {
     if (slot === "updates") return pendingUpdates;
     if (slot === "sandbox") return sandboxCount;
     if (slot === "ni") return niCount;
+    if (slot === "recycled") return recycledLeads.length;
     if (slot === "messages") return unreadMessages;
     return 0;
   };
