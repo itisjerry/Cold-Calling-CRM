@@ -120,7 +120,7 @@ export default function SettingsPage() {
             <div className="flex-1 min-w-0">
               <div className="font-medium truncate">{currentUser?.full_name ?? "—"}</div>
               <div className="text-xs text-muted-foreground truncate">{currentUser?.email}</div>
-              <div className="text-[11px] text-muted-foreground mt-0.5 capitalize">Role: {currentUser?.role ?? "caller"}</div>
+              <div className="text-[11px] text-muted-foreground mt-0.5 capitalize">Role: {currentUser?.role ?? "agent"}</div>
             </div>
           </div>
         </Card>

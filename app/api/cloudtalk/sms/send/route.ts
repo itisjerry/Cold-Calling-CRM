@@ -29,6 +29,23 @@ export async function POST(req: Request) {
   if (!agentId) {
     return NextResponse.json({ ok: false, error: "No CloudTalk agent_id on this user" }, { status: 503 });
   }
+  if (!profile?.org_id) {
+    return NextResponse.json({ ok: false, error: "No org on profile" }, { status: 403 });
+  }
+
+  // If a lead_id is attached, verify it belongs to the caller's org BEFORE we
+  // write via the service client (which bypasses RLS). Without this check, an
+  // authenticated agent could attach an outbound SMS to any lead id they guess.
+  if (payload.lead_id) {
+    const { data: lead, error: leadErr } = await supa
+      .from("leads").select("org_id").eq("id", payload.lead_id).maybeSingle();
+    if (leadErr || !lead) {
+      return NextResponse.json({ ok: false, error: "Lead not found" }, { status: 404 });
+    }
+    if (lead.org_id !== profile.org_id) {
+      return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    }
+  }
 
   try {
     const result = await sendSms({ agentId, toNumber: payload.to, body: payload.body });
@@ -37,7 +54,7 @@ export async function POST(req: Request) {
     // Persist immediately so the UI sees the outgoing message without waiting for the webhook.
     const svc = createSupabaseServiceClient();
     await svc.from("sms_messages").insert({
-      org_id: profile?.org_id ?? "00000000-0000-0000-0000-000000000001",
+      org_id: profile.org_id,
       lead_id: payload.lead_id ?? null,
       agent_id: user.id,
       cloudtalk_message_id: messageId,

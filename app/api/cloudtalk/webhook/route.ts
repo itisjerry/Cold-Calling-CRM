@@ -16,7 +16,9 @@ export const runtime = "nodejs";
 //
 // Anything we don't know is still stored in webhook_events so we can iterate.
 
-const ORG_ID = "00000000-0000-0000-0000-000000000001"; // single-org install for now
+// TODO multi-tenant: resolve org from profile.cloudtalk_agent_id once we
+// onboard a second org. For now CloudTalk webhooks land on the first org.
+const ORG_ID = "00000000-0000-0000-0000-000000000001";
 
 function normalizePhone(p: string | null | undefined) {
   if (!p) return null;
@@ -191,7 +193,7 @@ export async function POST(req: Request) {
         // Fire-and-forget: trigger AI disposition now that we have a transcript.
         if (row?.id && process.env.ANTHROPIC_API_KEY) {
           const origin = new URL(req.url).origin;
-          fetch(`${origin}/api/cloudtalk/disposition/internal?call_id=${row.id}&secret=${expectedSecret ?? ""}`, {
+          fetch(`${origin}/api/cloudtalk/disposition/internal?call_id=${row.id}&secret=${expectedSecret}`, {
             method: "POST",
           }).catch(() => {});
         }

@@ -54,6 +54,22 @@ export async function POST(req: Request) {
     );
   }
 
+  // If a lead_id is attached, confirm it belongs to the caller's org BEFORE
+  // we write the calls row via the service client (which bypasses RLS).
+  if (lead_id) {
+    if (!profile?.org_id) {
+      return NextResponse.json({ ok: false, error: "No org on profile" }, { status: 403 });
+    }
+    const { data: lead, error: leadErr } = await supa
+      .from("leads").select("org_id").eq("id", lead_id).maybeSingle();
+    if (leadErr || !lead) {
+      return NextResponse.json({ ok: false, error: "Lead not found" }, { status: 404 });
+    }
+    if (lead.org_id !== profile.org_id) {
+      return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    }
+  }
+
   try {
     const result = await clickToCall(agentId, e164);
     const callUuid = result?.responseData?.call_uuid ?? null;

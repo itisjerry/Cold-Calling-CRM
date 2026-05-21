@@ -6,6 +6,8 @@ export const runtime = "nodejs";
 // Vercel Cron will hit this every minute. Acts as a fallback if CloudTalk webhooks
 // aren't configured (or are missed). Idempotent — upserts on cloudtalk_call_uuid.
 
+// TODO multi-tenant: resolve org from the polled agent_id once we onboard a
+// second org. For now the daily poll attributes all calls to the first org.
 const ORG_ID = "00000000-0000-0000-0000-000000000001";
 
 function normalizePhone(p: string | null | undefined) {
