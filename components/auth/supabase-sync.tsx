@@ -298,6 +298,7 @@ export function coerceSettings(row: any) {
     boost_tue_thu: row.boost_tue_thu,
     revival_attempts: row.revival_attempts,
     old_days: row.old_days,
+    sla_hours: row.sla_hours ?? 48,
   };
   if (row.scoring)         out.scoring = row.scoring;
   if (row.branding)        out.branding = row.branding;

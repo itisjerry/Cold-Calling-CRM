@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { parseUploadedFile } from "@/lib/file-extractors";
 import { extractLeads, type ExtractedLead } from "@/lib/smart-import";
+import { companiesMatch, namesMatch, normalizeCompany } from "@/lib/fuzzy-match";
 
 export const runtime = "nodejs";
 export const maxDuration = 300; // pdfs + big xlsx + AI extraction can take a while
@@ -98,17 +99,33 @@ export async function POST(req: Request) {
     owner_id: string | null;
     name: string | null;
     company: string | null;
+    /** "hard" = phone or email exact match (definitely a duplicate).
+     *  "fuzzy" = company + name look similar — admin should sanity-check. */
+    match_kind: "hard" | "fuzzy";
   };
   const existingByPhone = new Map<string, ExistingRow>();
   const existingByEmail = new Map<string, ExistingRow>();
+  // Fuzzy index: bucket existing rows by normalized company so we don't
+  // O(N*M) compare every incoming row against every existing one. Only rows
+  // sharing a normalized company token are candidates for the similarity
+  // check below.
+  const existingByCompany = new Map<string, ExistingRow[]>();
+  const allExisting: ExistingRow[] = [];
   if (profile?.org_id) {
     const { data } = await supa
       .from("leads")
       .select("id,name,company,owner_id,status,sandboxed,deleted_at,phone_normalized,email")
       .eq("org_id", profile.org_id);
     (data as ExistingRow[] ?? []).forEach((r) => {
+      allExisting.push(r);
       if (r.phone_normalized) existingByPhone.set(r.phone_normalized, r);
       if (r.email) existingByEmail.set(r.email.toLowerCase().trim(), r);
+      const cKey = normalizeCompany(r.company);
+      if (cKey) {
+        const arr = existingByCompany.get(cKey) ?? [];
+        arr.push(r);
+        existingByCompany.set(cKey, arr);
+      }
     });
   }
 
@@ -125,7 +142,7 @@ export async function POST(req: Request) {
     (data ?? []).forEach((p: any) => { if (p.full_name) ownerNames.set(p.id, p.full_name); });
   }
 
-  function classify(r: ExistingRow): DupInfo {
+  function classify(r: ExistingRow, kind: "hard" | "fuzzy"): DupInfo {
     let location: DupInfo["location"];
     let label: string;
     const owner = r.owner_id ? (ownerNames.get(r.owner_id) ?? "an agent") : null;
@@ -145,15 +162,59 @@ export async function POST(req: Request) {
       location = "active";
       label = `Active · ${owner ?? "an agent"}`;
     }
-    return { location, location_label: label, owner_id: r.owner_id, name: r.name, company: r.company };
+    return { location, location_label: label, owner_id: r.owner_id, name: r.name, company: r.company, match_kind: kind };
+  }
+
+  // Hard match → phone or email exact (definitely a dup, skip on commit).
+  // Fuzzy match → same company (Jaro-Winkler ≥ 0.92) + same person name.
+  // Fuzzy hits are flagged for admin review but NOT auto-skipped — the admin
+  // decides whether it's actually the same person or a coworker.
+  function findHard(l: ExtractedLead): ExistingRow | null {
+    const pNorm = l.phone?.replace(/\D/g, "").slice(-10) ?? null;
+    const eNorm = l.email?.toLowerCase().trim() ?? null;
+    return (pNorm && existingByPhone.get(pNorm)) || (eNorm && existingByEmail.get(eNorm)) || null;
+  }
+  function findFuzzy(l: ExtractedLead): ExistingRow | null {
+    const cKey = normalizeCompany(l.company);
+    if (!cKey) return null;
+    // Direct bucket hit first.
+    const bucket = existingByCompany.get(cKey);
+    if (bucket) {
+      for (const r of bucket) {
+        if (namesMatch(l.name, r.name)) return r;
+      }
+    }
+    // Fall back to a similarity scan across the *keys* — catches "Acme" vs
+    // "Acme Holdings" where the bucket keys differ. O(unique-companies)
+    // which is much smaller than O(all-leads).
+    for (const [otherKey, rows] of existingByCompany) {
+      if (otherKey === cKey) continue;
+      if (!companiesMatch(cKey, otherKey)) continue;
+      for (const r of rows) {
+        if (namesMatch(l.name, r.name)) return r;
+      }
+    }
+    return null;
   }
 
   const annotated = deduped.map((l) => {
-    const pNorm = l.phone?.replace(/\D/g, "").slice(-10) ?? null;
-    const eNorm = l.email?.toLowerCase().trim() ?? null;
-    const match = (pNorm && existingByPhone.get(pNorm)) || (eNorm && existingByEmail.get(eNorm)) || null;
-    if (!match) return { ...l, _duplicate: false as const };
-    return { ...l, _duplicate: true as const, _dup_info: classify(match) };
+    const hard = findHard(l);
+    if (hard) {
+      return { ...l, _duplicate: true as const, _dup_info: classify(hard, "hard") };
+    }
+    const fuzzy = findFuzzy(l);
+    if (fuzzy) {
+      // Mark as needs_review (don't auto-skip on commit) and attach context.
+      return {
+        ...l,
+        _duplicate: false as const,
+        _dup_info: classify(fuzzy, "fuzzy"),
+        needs_review: true,
+        review_reason: l.review_reason ||
+          `Possible duplicate of ${fuzzy.name ?? "an existing lead"}${fuzzy.company ? ` at ${fuzzy.company}` : ""}.`,
+      };
+    }
+    return { ...l, _duplicate: false as const };
   });
 
   return NextResponse.json({

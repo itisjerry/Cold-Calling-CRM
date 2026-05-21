@@ -9,7 +9,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn, initials, relativeTime } from "@/lib/utils";
-import { MessageSquare, Send, Tag, Search, X as XIcon, Briefcase, User as UserIcon, ArrowLeft } from "lucide-react";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { MessageSquare, Send, Tag, Search, X as XIcon, Briefcase, User as UserIcon, ArrowLeft, Check, CheckCheck } from "lucide-react";
 import type { Message, User, Lead, Project } from "@/types";
 import { Reveal } from "@/components/motion/reveal";
 
@@ -189,11 +190,51 @@ function Thread({
   const [body, setBody] = React.useState("");
   const [taggedLead, setTaggedLead] = React.useState<Lead | null>(null);
   const [taggedProject, setTaggedProject] = React.useState<Project | null>(null);
+  const [partnerTyping, setPartnerTyping] = React.useState(false);
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages.length]);
+
+  // Typing indicator: each conversation gets a Supabase Realtime broadcast
+  // channel. Sender pushes a "typing" event throttled to once per second;
+  // listener flips an indicator that auto-clears 2.5 s after the last ping.
+  // Broadcast (not postgres_changes) — typing is ephemeral, no DB write needed.
+  const pairKey = React.useMemo(() => {
+    const [a, b] = [me.id, partner.id].sort();
+    return `typing:${a}:${b}`;
+  }, [me.id, partner.id]);
+
+  const typingChannelRef = React.useRef<ReturnType<ReturnType<typeof createSupabaseBrowserClient>["channel"]> | null>(null);
+  const typingTimerRef = React.useRef<number | null>(null);
+  const lastTypingSentRef = React.useRef(0);
+
+  React.useEffect(() => {
+    const supa = createSupabaseBrowserClient();
+    const ch = supa.channel(pairKey, { config: { broadcast: { self: false } } });
+    ch.on("broadcast", { event: "typing" }, (payload: any) => {
+      if (payload.payload?.from === partner.id) {
+        setPartnerTyping(true);
+        if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = window.setTimeout(() => setPartnerTyping(false), 2500);
+      }
+    });
+    ch.subscribe();
+    typingChannelRef.current = ch;
+    return () => {
+      if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
+      supa.removeChannel(ch);
+      typingChannelRef.current = null;
+    };
+  }, [pairKey, partner.id]);
+
+  const broadcastTyping = React.useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypingSentRef.current < 1000) return;  // throttle 1/sec
+    lastTypingSentRef.current = now;
+    typingChannelRef.current?.send({ type: "broadcast", event: "typing", payload: { from: me.id } });
+  }, [me.id]);
 
   // Filter taggable items to partner's owned things (so admin can tag any of partner's leads/projects)
   const partnerLeads = React.useMemo(
@@ -240,7 +281,7 @@ function Thread({
       </header>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3">
-        {messages.length === 0 ? (
+        {messages.length === 0 && !partnerTyping ? (
           <p className="text-center text-sm text-muted-foreground py-12">
             Start the conversation. Tag a lead or project for context. 👋
           </p>
@@ -274,13 +315,33 @@ function Thread({
                   </div>
                 )}
                 <div className="whitespace-pre-wrap leading-snug">{m.body}</div>
-                <div className={cn("text-[10px] mt-1 opacity-70", mine ? "text-white/70" : "text-muted-foreground")}>
-                  {relativeTime(m.created_at)}
+                <div className={cn(
+                  "text-[10px] mt-1 opacity-70 flex items-center gap-1",
+                  mine ? "text-white/70 justify-end" : "text-muted-foreground",
+                )}>
+                  <span>{relativeTime(m.created_at)}</span>
+                  {mine && (
+                    m.read_at
+                      ? <CheckCheck className="h-3 w-3" aria-label="Read" />
+                      : <Check className="h-3 w-3" aria-label="Sent" />
+                  )}
                 </div>
               </div>
             </div>
           );
         })}
+        {partnerTyping && (
+          <div className="flex justify-start">
+            <div className="bg-muted text-muted-foreground rounded-2xl rounded-bl-md px-3.5 py-2 text-sm shadow-elevation-1 flex items-center gap-1.5">
+              <span className="inline-flex gap-0.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-current animate-bounce [animation-delay:-0.3s]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-current animate-bounce [animation-delay:-0.15s]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-current animate-bounce" />
+              </span>
+              <span className="text-xs">{partner.full_name.split(" ")[0]} is typing…</span>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="border-t border-border/60 p-3 space-y-2">
@@ -316,7 +377,10 @@ function Thread({
           </Popover>
           <Textarea
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              setBody(e.target.value);
+              if (e.target.value.trim()) broadcastTyping();
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
             }}

@@ -238,6 +238,20 @@ export default function SettingsPage() {
                 <Input type="number" value={local.revival_attempts} onChange={(e) => onChange({ revival_attempts: Number(e.target.value) })} className="mt-1.5" /></div>
               <div><Label>Days before "old" lead</Label>
                 <Input type="number" value={local.old_days} onChange={(e) => onChange({ old_days: Number(e.target.value) })} className="mt-1.5" /></div>
+              <div>
+                <Label>SLA: hours without contact before owner ping</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={local.sla_hours ?? 48}
+                  onChange={(e) => onChange({ sla_hours: Number(e.target.value) || 48 })}
+                  className="mt-1.5"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Hourly background job notifies the lead owner if a non-terminal lead goes this long without contact. One ping per overdue cycle.
+                </p>
+              </div>
             </div>
           </Card>
         </TabsContent>

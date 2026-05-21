@@ -14,6 +14,7 @@ import { CallActionsBar } from "@/components/leads/call-actions-bar";
 import { scoreLead } from "@/lib/scoring";
 import { cn, formatPhone, formatMoney, relativeTime, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
 import { categoryColor } from "@/lib/lead-taxonomy";
+import { ScoreBreakdownPopover } from "@/components/leads/score-breakdown";
 import { callWindowState } from "@/lib/timezones";
 import type { Lead } from "@/types";
 import {
@@ -284,7 +285,14 @@ export default function CallModePage() {
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-md bg-muted/40 p-2.5"><div className="text-[10px] text-muted-foreground">Attempts</div><div className="text-lg font-semibold">{current.attempts}</div></div>
                   <div className="rounded-md bg-muted/40 p-2.5"><div className="text-[10px] text-muted-foreground">Status</div><div className={cn("inline-flex text-xs font-medium px-1.5 py-0.5 rounded mt-1", STATUS_COLORS[current.status])}>{current.status}</div></div>
-                  <div className="rounded-md bg-muted/40 p-2.5"><div className="text-[10px] text-muted-foreground">Score</div><div className="text-lg font-mono font-semibold">{scoreLead(current, settings.scoring, settings.call_window_start, settings.call_window_end)}</div></div>
+                  <ScoreBreakdownPopover lead={current}>
+                    <div className="rounded-md bg-muted/40 p-2.5 hover:bg-muted/60 transition-colors cursor-help text-left w-full">
+                      <div className="text-[10px] text-muted-foreground">Score · why?</div>
+                      <div className="text-lg font-mono font-semibold underline decoration-dotted underline-offset-2">
+                        {scoreLead(current, settings.scoring, settings.call_window_start, settings.call_window_end)}
+                      </div>
+                    </div>
+                  </ScoreBreakdownPopover>
                 </div>
               </div>
             </div>

@@ -52,9 +52,10 @@ interface StoreState {
   setCurrentUser: (id: string) => void;
   signIn: (id: string) => void;
   signOut: () => void;
-  addUser: (u: Partial<User>) => User;
   /** Real invite path. Server creates the auth user + profile row, then
-   *  realtime broadcasts the new profile to every connected client. */
+   *  realtime broadcasts the new profile to every connected client. The old
+   *  local-only `addUser` stub was removed — an admin clicking the wrong one
+   *  would have created a ghost user that couldn't sign in. */
   inviteUser: (u: { full_name: string; email: string; role: "admin" | "agent" }) => Promise<{ ok: true; user: User } | { ok: false; error: string }>;
   updateUser: (id: string, patch: Partial<User>) => void;
   deactivateUser: (id: string) => void;
@@ -223,23 +224,6 @@ export const useStore = create<StoreState>()(
         set({ currentUserId: id, signedIn: true });
       },
       signOut: () => set({ signedIn: false }),
-
-      addUser: (u) => {
-        // Demo/local-only path. Real invites must go through inviteUser() so
-        // an auth user actually exists and can sign in.
-        const user: User = {
-          id: u.id ?? uid("user-"),
-          org_id: syncContext().orgId ?? "demo",
-          full_name: u.full_name ?? "Unnamed",
-          email: u.email ?? "",
-          avatar_color: u.avatar_color ?? randomColor(),
-          role: u.role ?? "agent",
-          active: u.active ?? true,
-          created_at: nowIso(),
-        };
-        set({ users: [...get().users, user] });
-        return user;
-      },
 
       inviteUser: async ({ full_name, email, role }) => {
         try {
@@ -487,6 +471,7 @@ export const useStore = create<StoreState>()(
             if (row.boost_tue_thu     != null) merged.boost_tue_thu     = row.boost_tue_thu;
             if (row.revival_attempts  != null) merged.revival_attempts  = row.revival_attempts;
             if (row.old_days          != null) merged.old_days          = row.old_days;
+            if (row.sla_hours         != null) merged.sla_hours         = row.sla_hours;
             if (row.scoring)         merged.scoring         = row.scoring;
             if (row.branding)        merged.branding        = row.branding;
             if (row.dispositions)    merged.dispositions    = row.dispositions;

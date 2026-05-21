@@ -292,6 +292,8 @@ export interface OrgSettings {
   boost_tue_thu: boolean;
   revival_attempts: number;
   old_days: number;
+  /** Lead SLA: hourly cron pings the owner if no contact for this many hours. */
+  sla_hours?: number;
   scoring: ScoringWeights;
   branding?: OrgBranding;
   dispositions?: string[];

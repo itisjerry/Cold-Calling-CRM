@@ -20,6 +20,7 @@ type DupInfo = {
   owner_id: string | null;
   name: string | null;
   company: string | null;
+  match_kind?: "hard" | "fuzzy";
 };
 
 type PreviewLead = {
@@ -240,6 +241,12 @@ export default function SmartImportPage() {
                           <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 whitespace-normal leading-snug italic">
                             {l.review_reason || autoReviewReason(l)}
                           </div>
+                          {l._dup_info?.match_kind === "fuzzy" && (
+                            <div className="text-[11px] text-amber-700 dark:text-amber-400 mt-1 whitespace-normal leading-snug">
+                              Possibly the same person as <span className="font-medium">{l._dup_info.name}</span>
+                              {l._dup_info.company ? ` (${l._dup_info.company})` : ""} — already in {l._dup_info.location_label}.
+                            </div>
+                          )}
                         </>
                       )}
                       {!l._duplicate && !l.needs_review && <span className="text-xs text-emerald-600">✓ Ready</span>}

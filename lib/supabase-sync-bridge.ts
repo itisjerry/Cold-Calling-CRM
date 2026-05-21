@@ -287,6 +287,7 @@ export function persistSettings(s: OrgSettings) {
       boost_tue_thu: s.boost_tue_thu,
       revival_attempts: s.revival_attempts,
       old_days: s.old_days,
+      sla_hours: s.sla_hours ?? 48,
       scoring: s.scoring as any,
       // branding + dispositions + pipeline_stages all live in jsonb cols.
       // Use a stringified pass-through so the DB doesn't need to know about

@@ -15,6 +15,7 @@ import { AddLeadDialog } from "@/components/leads/add-lead-dialog";
 import { QuickLogModal } from "@/components/leads/quick-log-modal";
 import { DateRangeChip } from "@/components/views/date-range-chip";
 import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
+import { ScoreBreakdownPopover } from "@/components/leads/score-breakdown";
 import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
 import { RECYCLE_REASONS, SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
 import { resolveDateRange, withinRange } from "@/lib/date-range";
@@ -407,7 +408,11 @@ export default function LeadsPage() {
                       {l.temperature === "Hot" ? <Flame className="h-3 w-3" /> : l.temperature === "Warm" ? <Thermometer className="h-3 w-3" /> : <Snowflake className="h-3 w-3" />}
                       {l.temperature}
                     </span></td>
-                    <td className="p-3 hidden lg:table-cell font-mono text-xs">{l._score}</td>
+                    <td className="p-3 hidden lg:table-cell font-mono text-xs">
+                      <ScoreBreakdownPopover lead={l}>
+                        <span className="underline decoration-dotted underline-offset-2 hover:text-primary">{l._score}</span>
+                      </ScoreBreakdownPopover>
+                    </td>
                     <td className="p-3 hidden lg:table-cell">
                       <span className={cn("inline-flex items-center justify-center h-6 min-w-[24px] px-1.5 rounded-md text-xs font-mono",
                         l.attempts === 0 ? "bg-muted" : l.attempts >= 4 ? "bg-orange-500/15 text-orange-600" : "bg-primary/10 text-primary")}>
