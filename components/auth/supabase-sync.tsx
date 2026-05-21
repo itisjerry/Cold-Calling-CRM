@@ -149,6 +149,7 @@ function coerceLead(row: any) {
     id: row.id, org_id: row.org_id, owner_id: row.owner_id,
     name: row.name, company: row.company, title: row.title,
     email: row.email, phone: row.phone, phone_normalized: row.phone_normalized,
+    additional_phones: Array.isArray(row.additional_phones) ? row.additional_phones : [],
     city: row.city, state: row.state, country: row.country, timezone: row.timezone,
     industry: row.industry, service_interest: row.service_interest, source: row.source,
     tags: row.tags ?? [],

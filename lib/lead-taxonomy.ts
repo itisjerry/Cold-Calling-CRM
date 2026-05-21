@@ -48,13 +48,28 @@ export const SANDBOX_REASONS = [
   "Other",
 ] as const;
 
+// Phone-number labels — a lead can have multiple numbers (direct, cell, office,
+// etc.). The primary number still lives in lead.phone; the rest are stored on
+// lead.additional_phones as [{ label, number }]. Keep this list short — labels
+// are presets but "Other" lets the user type a custom one.
+export const PHONE_LABELS = [
+  "Direct",
+  "Cell",
+  "Office",
+  "Home",
+  "Other",
+] as const;
+
+export type PhoneLabel = (typeof PHONE_LABELS)[number];
+
 // Recycle Bin reasons — captured at delete time so the admin can later filter
 // "show me everything we threw out because they wanted SEO" etc.
 export const RECYCLE_REASONS = [
   "Irrelevant — wrong target",
-  "Needs SEO (not our service)",
-  "Needs SMM (not our service)",
+  "Needs SEO",
+  "Needs SMM",
   "Duplicate",
+  "Incomplete data",
   "Bad data",
   "Test entry",
   "Other",

@@ -78,6 +78,7 @@ export type Database = {
           owner_id: string | null
           phone: string | null
           phone_normalized: string | null
+          additional_phones: Json | null
           pipeline: Database["public"]["Enums"]["pipeline_stage"] | null
           score: number | null
           service_interest: string | null

@@ -20,6 +20,10 @@ export default function ImportPage() {
   const router = useRouter();
   const isAdmin = useIsAdmin();
   const leads = useStore((s) => s.leads);
+  // Recycled leads count too — a lead is "in the database" with any status,
+  // including soft-deleted. Re-importing a phone we already threw away would
+  // create a second row, which is exactly what we want to prevent.
+  const recycledLeads = useStore((s) => s.recycledLeads);
   const addLeadsBulk = useStore((s) => s.addLeadsBulk);
   const loadSample = useStore((s) => s.loadSampleData);
 
@@ -50,9 +54,9 @@ export default function ImportPage() {
   const stats = React.useMemo(() => {
     if (!rows.length) return null;
     const incoming = applyMapping(rows, mapping);
-    const { unique, duplicates } = dedup(incoming, leads);
+    const { unique, duplicates } = dedup(incoming, [...leads, ...recycledLeads]);
     return { incoming, unique, duplicates };
-  }, [rows, mapping, leads]);
+  }, [rows, mapping, leads, recycledLeads]);
 
   const confirmImport = () => {
     if (!stats) return;
@@ -126,15 +130,45 @@ export default function ImportPage() {
                 <CardTitle className="text-base">Preview</CardTitle>
                 <div className="flex gap-2 text-xs sm:text-sm flex-wrap">
                   <div className="flex items-center gap-1.5 text-emerald-600"><CheckCircle2 className="h-4 w-4" /><span className="font-semibold">{stats.unique.length}</span> new</div>
-                  <div className="flex items-center gap-1.5 text-amber-600"><AlertTriangle className="h-4 w-4" /><span className="font-semibold">{stats.duplicates.length}</span> duplicates</div>
+                  <div className="flex items-center gap-1.5 text-amber-600"><AlertTriangle className="h-4 w-4" /><span className="font-semibold">{stats.duplicates.length}</span> duplicates skipped</div>
                 </div>
               </CardHeader>
               <CardContent>
+                {stats.duplicates.length > 0 && (
+                  <div className="mb-4 rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
+                    <div className="text-xs font-medium text-amber-700 dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {stats.duplicates.length} duplicate{stats.duplicates.length === 1 ? "" : "s"} — already in your database (any status, including Recycle Bin). Skipped, not re-imported.
+                    </div>
+                    <div className="overflow-x-auto max-h-40 rounded border bg-background">
+                      <table className="w-full text-[11px]">
+                        <thead className="text-muted-foreground border-b">
+                          <tr>
+                            <th className="text-left p-1.5">Name</th>
+                            <th className="text-left p-1.5">Company</th>
+                            <th className="text-left p-1.5">Phone</th>
+                            <th className="text-left p-1.5">Email</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stats.duplicates.map((l: any, i) => (
+                            <tr key={i} className="border-b last:border-0">
+                              <td className="p-1.5">{l.name}</td>
+                              <td className="p-1.5 text-muted-foreground">{l.company}</td>
+                              <td className="p-1.5 font-mono">{l.phone}</td>
+                              <td className="p-1.5 font-mono text-muted-foreground">{l.email}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
                 <div className="overflow-x-auto max-h-80">
                   <table className="w-full text-xs">
                     <thead className="text-muted-foreground border-b">
                       <tr>
-                        <th className="text-left p-2">Status</th>
                         <th className="text-left p-2">Name</th>
                         <th className="text-left p-2">Company</th>
                         <th className="text-left p-2">Phone</th>
@@ -143,9 +177,8 @@ export default function ImportPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {[...stats.unique.slice(0, 25).map((l) => ({ ...l, _dup: false })), ...stats.duplicates.slice(0, 10).map((l) => ({ ...l, _dup: true }))].map((l: any, i) => (
+                      {stats.unique.slice(0, 50).map((l: any, i) => (
                         <tr key={i} className="border-b last:border-0">
-                          <td className="p-2">{l._dup ? <span className="text-amber-600">dup</span> : <span className="text-emerald-600">new</span>}</td>
                           <td className="p-2">{l.name}</td>
                           <td className="p-2">{l.company}</td>
                           <td className="p-2 font-mono">{l.phone}</td>

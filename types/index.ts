@@ -64,6 +64,15 @@ export interface Profile {
   role: UserRole;
 }
 
+/** One extra phone number attached to a lead. */
+export interface LeadPhone {
+  /** Free-form label — usually one of PHONE_LABELS but a custom string is fine. */
+  label: string;
+  /** Raw number as the user entered it. We don't normalize secondary numbers
+   *  for dedupe — only the primary `lead.phone` participates in dedupe. */
+  number: string;
+}
+
 export interface Lead {
   id: string;
   org_id: string;
@@ -74,6 +83,11 @@ export interface Lead {
   email: string | null;
   phone: string | null;
   phone_normalized: string | null;
+  /** Extra phone numbers beyond the primary `phone`. Each entry has a label
+   *  (Direct / Cell / Office / Home / Other or any custom string) and the
+   *  number itself. The primary number stays on `phone` so dedupe, CallButton,
+   *  and CloudTalk routing keep working unchanged. */
+  additional_phones: LeadPhone[];
   city: string | null;
   state: string | null;
   country: string | null;

@@ -64,6 +64,9 @@ function leadToSupa(l: Lead, orgId: string) {
     email: l.email,
     phone: l.phone,
     phone_normalized: l.phone_normalized ?? (l.phone ? normalizePhone(l.phone) : null),
+    // Always write the array — undefined would let the DB default kick in,
+    // which is OK for inserts but loses edits on subsequent upserts.
+    additional_phones: l.additional_phones ?? [],
     city: l.city,
     state: l.state,
     country: l.country,

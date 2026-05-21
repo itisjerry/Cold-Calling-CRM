@@ -12,6 +12,7 @@ import { QuickLogModal } from "@/components/leads/quick-log-modal";
 import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
 import { RECYCLE_REASONS, SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
 import { CallButton } from "@/components/leads/call-button";
+import { LeadPhonesBlock } from "@/components/leads/lead-phones-block";
 import { SmsThread } from "@/components/leads/sms-thread";
 import { RecordingPlayer } from "@/components/leads/recording-player";
 import { CallActionsBar } from "@/components/leads/call-actions-bar";
@@ -99,7 +100,7 @@ export default function LeadDetailPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <div className="flex items-center gap-2 min-w-0"><Phone className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{formatPhone(lead.phone)}</span></div>
+            <LeadPhonesBlock lead={lead} canEdit={isAdmin} />
             <div className="flex items-center gap-2 min-w-0"><Mail className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{lead.email || "—"}</span></div>
             <div className="flex items-center gap-2 min-w-0"><Building className="h-4 w-4 text-muted-foreground shrink-0" /><span className="truncate">{lead.industry || "—"}</span></div>
             <div className="flex items-center gap-2 min-w-0"><MapPin className="h-4 w-4 text-muted-foreground shrink-0" /><LocalTime timezone={lead.timezone} city={lead.city} state={lead.state} compact /></div>

@@ -154,12 +154,16 @@ export default function SmartImportPage() {
     }
   };
 
-  const updateLead = (i: number, patch: Partial<PreviewLead>) => {
-    setLeads((prev) => prev?.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) ?? null);
+  // Update / remove by lead-object identity. The editable preview table only
+  // iterates over the non-duplicate subset, so positional indexes into that
+  // filtered view don't match the master `leads` array — we resolve back to
+  // the original reference here.
+  const updateLead = (target: PreviewLead, patch: Partial<PreviewLead>) => {
+    setLeads((prev) => prev?.map((l) => (l === target ? { ...l, ...patch } : l)) ?? null);
   };
 
-  const removeLead = (i: number) => {
-    setLeads((prev) => prev?.filter((_, idx) => idx !== i) ?? null);
+  const removeLead = (target: PreviewLead) => {
+    setLeads((prev) => prev?.filter((l) => l !== target) ?? null);
   };
 
   const removeFile = (i: number) => {
@@ -167,8 +171,10 @@ export default function SmartImportPage() {
   };
 
   if (leads !== null) {
-    const importable = leads.filter((l) => !l._duplicate).length;
-    const noPhone = leads.filter((l) => !l._duplicate && !l.phone?.trim()).length;
+    const duplicates = leads.filter((l) => l._duplicate);
+    const editable = leads.filter((l) => !l._duplicate);
+    const importable = editable.length;
+    const noPhone = editable.filter((l) => !l.phone?.trim()).length;
     return (
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-4 flex-wrap">
@@ -177,8 +183,8 @@ export default function SmartImportPage() {
               <Sparkles className="h-5 w-5 text-primary" /> Review extracted leads
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              {leads.length} found · {importable} ready to import · {leads.length - importable} duplicates skipped ·{" "}
-              {leads.filter((l) => l.needs_review).length} need review
+              {leads.length} found · {importable} ready to import · {duplicates.length} duplicates skipped ·{" "}
+              {editable.filter((l) => l.needs_review).length} need review
               {noPhone > 0 && <> · <span className="text-amber-600 font-medium">{noPhone} have no phone</span> (stay in admin queue)</>}
             </p>
           </div>
@@ -198,6 +204,54 @@ export default function SmartImportPage() {
           </div>
         </div>
 
+        {duplicates.length > 0 && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <Badge variant="outline" className="border-rose-500/40 text-rose-600">{duplicates.length}</Badge>
+                Duplicates — already in your database, will not be imported again
+              </CardTitle>
+            </CardHeader>
+            <div className="px-6 pb-4">
+              <p className="text-xs text-muted-foreground mb-2">
+                One lead = one record. These were matched by phone or email against existing leads (active, sandbox, Not Interested, or Recycle Bin). They stay where they already are.
+              </p>
+              <div className="overflow-x-auto max-h-60 border rounded-md">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/40 text-muted-foreground">
+                    <tr>
+                      <th className="text-left p-2 font-medium">Incoming</th>
+                      <th className="text-left p-2 font-medium">Phone / Email</th>
+                      <th className="text-left p-2 font-medium">Already in</th>
+                      <th className="text-left p-2 font-medium">Existing record</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {duplicates.map((l, i) => (
+                      <tr key={i} className="border-t">
+                        <td className="p-2 align-top">
+                          <div className="font-medium">{l.name}</div>
+                          {l.company && <div className="text-muted-foreground text-[11px]">{l.company}</div>}
+                        </td>
+                        <td className="p-2 align-top font-mono text-[11px]">
+                          {l.phone && <div>{l.phone}</div>}
+                          {l.email && <div className="text-muted-foreground">{l.email}</div>}
+                        </td>
+                        <td className="p-2 align-top">
+                          <span className="text-rose-700 dark:text-rose-400 font-medium">{l._dup_info?.location_label ?? "—"}</span>
+                        </td>
+                        <td className="p-2 align-top text-muted-foreground">
+                          {l._dup_info?.name ?? "—"}{l._dup_info?.company ? ` · ${l._dup_info.company}` : ""}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </Card>
+        )}
+
         <Card>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -214,26 +268,12 @@ export default function SmartImportPage() {
                 </tr>
               </thead>
               <tbody>
-                {leads.map((l, i) => (
+                {editable.map((l, i) => (
                   <tr key={i} className={cn("border-b align-top",
-                    l._duplicate && "bg-rose-500/5 opacity-60",
-                    l.needs_review && !l._duplicate && "bg-amber-500/5",
+                    l.needs_review && "bg-amber-500/5",
                   )}>
                     <td className="p-2.5 whitespace-nowrap align-top max-w-[220px]">
-                      {l._duplicate && (
-                        <>
-                          <Badge variant="outline" className="border-rose-500/40 text-rose-600">Duplicate</Badge>
-                          {l._dup_info && (
-                            <div className="text-[11px] text-rose-700 dark:text-rose-400 mt-1 whitespace-normal leading-snug">
-                              already in <span className="font-medium">{l._dup_info.location_label}</span>
-                              {l._dup_info.name && (
-                                <span className="text-muted-foreground"> · as {l._dup_info.name}{l._dup_info.company ? ` (${l._dup_info.company})` : ""}</span>
-                              )}
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {!l._duplicate && l.needs_review && (
+                      {l.needs_review && (
                         <>
                           <Badge variant="outline" className="border-amber-500/40 text-amber-600">
                             <AlertTriangle className="h-3 w-3 mr-1" />Review
@@ -249,20 +289,20 @@ export default function SmartImportPage() {
                           )}
                         </>
                       )}
-                      {!l._duplicate && !l.needs_review && <span className="text-xs text-emerald-600">✓ Ready</span>}
+                      {!l.needs_review && <span className="text-xs text-emerald-600">✓ Ready</span>}
                     </td>
                     <td className="p-2.5 min-w-[180px]">
-                      <Input value={l.name} onChange={(e) => updateLead(i, { name: e.target.value })} className="h-7 text-sm" />
-                      <Input value={l.company ?? ""} onChange={(e) => updateLead(i, { company: e.target.value })} placeholder="Company" className="h-7 text-xs mt-1" />
+                      <Input value={l.name} onChange={(e) => updateLead(l, { name: e.target.value })} className="h-7 text-sm" />
+                      <Input value={l.company ?? ""} onChange={(e) => updateLead(l, { company: e.target.value })} placeholder="Company" className="h-7 text-xs mt-1" />
                     </td>
                     <td className="p-2.5 min-w-[180px]">
-                      <Input value={l.phone ?? ""} onChange={(e) => updateLead(i, { phone: e.target.value })} placeholder="Phone" className="h-7 text-sm font-mono" />
-                      <Input value={l.email ?? ""} onChange={(e) => updateLead(i, { email: e.target.value })} placeholder="Email" className="h-7 text-xs mt-1" />
+                      <Input value={l.phone ?? ""} onChange={(e) => updateLead(l, { phone: e.target.value })} placeholder="Phone" className="h-7 text-sm font-mono" />
+                      <Input value={l.email ?? ""} onChange={(e) => updateLead(l, { email: e.target.value })} placeholder="Email" className="h-7 text-xs mt-1" />
                     </td>
                     <td className="p-2.5 min-w-[140px]">
                       <select
                         value={l.service_category ?? ""}
-                        onChange={(e) => updateLead(i, { service_category: e.target.value || null })}
+                        onChange={(e) => updateLead(l, { service_category: e.target.value || null })}
                         className={cn(
                           "rounded-md border px-1.5 py-0.5 text-xs font-medium w-full",
                           l.service_category ? categoryColor(l.service_category) : "border-border bg-muted/30 text-muted-foreground",
@@ -275,7 +315,7 @@ export default function SmartImportPage() {
                     <td className="p-2.5">
                       <select
                         value={l.priority}
-                        onChange={(e) => updateLead(i, { priority: e.target.value as any })}
+                        onChange={(e) => updateLead(l, { priority: e.target.value as any })}
                         className={cn("rounded-md border px-1.5 py-0.5 text-xs font-medium", PRIORITY_COLORS[l.priority])}
                       >
                         <option value="urgent">urgent</option>
@@ -285,13 +325,13 @@ export default function SmartImportPage() {
                       </select>
                     </td>
                     <td className="p-2.5 min-w-[160px]">
-                      <Input value={l.source} onChange={(e) => updateLead(i, { source: e.target.value })} className="h-7 text-xs" />
+                      <Input value={l.source} onChange={(e) => updateLead(l, { source: e.target.value })} className="h-7 text-xs" />
                     </td>
                     <td className="p-2.5 min-w-[260px]">
-                      <Textarea value={l.scenario} onChange={(e) => updateLead(i, { scenario: e.target.value })} rows={2} className="text-xs" />
+                      <Textarea value={l.scenario} onChange={(e) => updateLead(l, { scenario: e.target.value })} rows={2} className="text-xs" />
                     </td>
                     <td className="p-2.5">
-                      <Button size="icon" variant="ghost" onClick={() => removeLead(i)} title="Remove from import">
+                      <Button size="icon" variant="ghost" onClick={() => removeLead(l)} title="Remove from import">
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </td>
