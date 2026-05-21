@@ -18,6 +18,7 @@ import { PushLeadDialog } from "@/components/admin/push-lead-dialog";
 import { ScoreBreakdownPopover } from "@/components/leads/score-breakdown";
 import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
 import { RECYCLE_REASONS, SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
+import { LeadCategoryQuickView } from "@/components/leads/lead-category-quick-view";
 import { resolveDateRange, withinRange } from "@/lib/date-range";
 import {
   Plus, Upload, Download, Search, Phone, Flame, Snowflake, Thermometer, UserPlus,
@@ -370,13 +371,14 @@ export default function LeadsPage() {
                         {l.name && l.name !== "Not found" ? l.name : <span className="text-amber-500">No name</span>}
                       </Link>
                       <div className="text-xs text-muted-foreground">{formatPhone(l.phone)}</div>
-                      {l.service_category && (
-                        <div className="mt-1">
-                          <span className={cn("inline-flex rounded-md border px-1.5 py-0 text-[10px] font-medium", categoryColor(l.service_category))}>
-                            {l.service_category}
-                          </span>
-                        </div>
-                      )}
+                      {/* Category pill doubles as a quick-view: hovering shows
+                          the lead's situation + key facts so agents can triage
+                          without opening the full page. Always rendered (even
+                          for uncategorized leads) so the hover affordance is
+                          consistent across every row. */}
+                      <div className="mt-1">
+                        <LeadCategoryQuickView lead={l} />
+                      </div>
                     </td>
                     <td className="p-3 hidden md:table-cell">
                       <div>{l.company}</div>

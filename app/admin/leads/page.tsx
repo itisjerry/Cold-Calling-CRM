@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useStore } from "@/lib/store";
 import { cn, initials, relativeTime, daysSince, formatPhone, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
 import { categoryColor, SERVICE_CATEGORIES } from "@/lib/lead-taxonomy";
+import { LeadCategoryQuickView } from "@/components/leads/lead-category-quick-view";
 import { scoreLead } from "@/lib/scoring";
 import { LocalTime } from "@/components/leads/local-time";
 import {
@@ -277,13 +278,13 @@ export default function AdminAllLeadsPage() {
                           <LeadName name={l.name} />
                         </Link>
                         <div className="text-xs text-muted-foreground">{l.company ?? "—"}</div>
-                        {l.service_category && (
-                          <div className="mt-1">
-                            <span className={cn("inline-flex rounded-md border px-1.5 py-0 text-[10px] font-medium", categoryColor(l.service_category))}>
-                              {l.service_category}
-                            </span>
-                          </div>
-                        )}
+                        {/* Category pill doubles as the lead's quick-view: hovering
+                            opens a popover with the situation + key facts. Always
+                            rendered so admins see at a glance which leads are
+                            still uncategorized. */}
+                        <div className="mt-1">
+                          <LeadCategoryQuickView lead={l} />
+                        </div>
                       </td>
                       <td className="p-3">
                         {owner ? (
