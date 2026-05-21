@@ -248,7 +248,7 @@ export type Database = {
       pipeline_stage: "New" | "Contacted" | "Qualified" | "Proposal" | "Won" | "Lost"
       project_stage: "Discovery" | "Proposal" | "Contract" | "Kickoff" | "Active" | "Delivered" | "On Hold"
       task_priority: "low" | "medium" | "high" | "urgent"
-      user_role: "admin" | "manager" | "caller"
+      user_role: "admin" | "manager" | "agent"
       lead_priority: "urgent" | "high" | "normal" | "low"
     }
     CompositeTypes: { [_ in never]: never }

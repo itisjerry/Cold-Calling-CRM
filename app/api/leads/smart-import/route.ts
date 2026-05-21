@@ -43,6 +43,29 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Provide at least one file or paste text" }, { status: 400 });
   }
 
+  // Total upload cap — a single 200MB PDF would OOM the lambda before we
+  // ever reach the AI. 25MB / file and 50MB total covers normal CSV+PDF
+  // workflows without exposing a DoS vector.
+  const MAX_FILE_BYTES = 25 * 1024 * 1024;
+  const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+  let totalBytes = 0;
+  for (const f of files) {
+    if (f.size > MAX_FILE_BYTES) {
+      return NextResponse.json(
+        { ok: false, error: `File "${f.name}" exceeds 25MB limit.` },
+        { status: 413 },
+      );
+    }
+    totalBytes += f.size;
+  }
+  totalBytes += new TextEncoder().encode(pasted).length;
+  if (totalBytes > MAX_TOTAL_BYTES) {
+    return NextResponse.json(
+      { ok: false, error: "Combined upload exceeds 50MB limit. Split into smaller batches." },
+      { status: 413 },
+    );
+  }
+
   const sources: { filename: string; kind: string; rowEstimate: number }[] = [];
   const blobs: string[] = [];
 

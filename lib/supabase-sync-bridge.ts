@@ -50,10 +50,6 @@ export function consumeLocalEcho(id: string): boolean {
   return true;
 }
 
-// Deprecated — kept for any legacy call sites. Always returns false so local
-// writes are never suppressed. Removed once nothing references it.
-export function markReceivedFromRealtime(_id: string) { /* no-op */ }
-export function shouldSkipPersist(_id: string) { return false; }
 
 // ===== Mappers: local store types → Supabase row inserts =====
 
@@ -93,6 +89,11 @@ function leadToSupa(l: Lead, orgId: string) {
     deleted_reason: l.deleted_reason,
     deleted_at: l.deleted_at,
     deleted_by: l.deleted_by,
+    // Lifecycle fields the auto-scheduler + sandbox + not-interested flows
+    // depend on. Missing them silently lost data on every write.
+    next_attempt_at: l.next_attempt_at,
+    sandboxed: l.sandboxed,
+    not_interested_reason: l.not_interested_reason,
     created_at: l.created_at,
     updated_at: l.updated_at,
   };
@@ -188,13 +189,15 @@ export function persistLeadsBulk(leads: Lead[]) {
 }
 
 export function persistHistory(h: LeadHistory) {
-  if (!_ctx.orgId || shouldSkipPersist(h.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(h.id);
   const supa = createSupabaseBrowserClient();
   safe(supa.from("lead_history").upsert(historyToSupa(h, _ctx.orgId)));
 }
 
 export function persistTask(t: Task, mode: "upsert" | "delete" = "upsert") {
-  if (!_ctx.orgId || shouldSkipPersist(t.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(t.id);
   const supa = createSupabaseBrowserClient();
   if (mode === "delete") {
     safe(supa.from("tasks").delete().eq("id", t.id));
@@ -204,7 +207,8 @@ export function persistTask(t: Task, mode: "upsert" | "delete" = "upsert") {
 }
 
 export function persistReminder(r: Reminder, mode: "upsert" | "delete" = "upsert") {
-  if (!_ctx.orgId || shouldSkipPersist(r.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(r.id);
   const supa = createSupabaseBrowserClient();
   if (mode === "delete") {
     safe(supa.from("reminders").delete().eq("id", r.id));
@@ -214,7 +218,8 @@ export function persistReminder(r: Reminder, mode: "upsert" | "delete" = "upsert
 }
 
 export function persistProject(p: Project, mode: "upsert" | "delete" = "upsert") {
-  if (!_ctx.orgId || shouldSkipPersist(p.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(p.id);
   const supa = createSupabaseBrowserClient();
   if (mode === "delete") {
     safe(supa.from("projects").delete().eq("id", p.id));
@@ -242,7 +247,8 @@ function notificationToSupa(n: Notification, orgId: string) {
 }
 
 export function persistNotification(n: Notification, mode: "upsert" | "delete" = "upsert") {
-  if (!_ctx.orgId || shouldSkipPersist(n.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(n.id);
   const supa = createSupabaseBrowserClient();
   if (mode === "delete") {
     safe(supa.from("notifications").delete().eq("id", n.id));
@@ -259,12 +265,14 @@ export function persistNotificationsBulk(notes: Notification[]) {
 }
 
 // ----- Profiles (users in store terms) --------------------------------------
-// We sync the mutable fields only — id, org_id, email are immutable post-invite.
-// addUser is intentionally NOT here: creating a real auth user requires the
-// service role (server-side invite endpoint). The store call falls back to a
-// local-only stub with a toast pointing that out.
+// Real user creation happens server-side via /api/users/invite (the old
+// local-only addUser was removed). Self-updates of cosmetic fields go via
+// the client; role/active changes require an admin (enforced by the split
+// profiles_self_cosmetic_update / profiles_admin_update policies in
+// migration 0007_audit_fixes).
 export function persistProfile(u: User) {
-  if (!_ctx.orgId || shouldSkipPersist(u.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(u.id);
   const supa = createSupabaseBrowserClient();
   safe(
     supa.from("profiles")
@@ -315,7 +323,8 @@ function messageToSupa(m: Message, orgId: string) {
 }
 
 export function persistMessage(m: Message) {
-  if (!_ctx.orgId || shouldSkipPersist(m.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(m.id);
   const supa = createSupabaseBrowserClient();
   safe(supa.from("messages").upsert(messageToSupa(m, _ctx.orgId)));
 }
@@ -346,7 +355,8 @@ function updateRequestToSupa(r: UpdateRequest, orgId: string) {
 }
 
 export function persistUpdateRequest(r: UpdateRequest) {
-  if (!_ctx.orgId || shouldSkipPersist(r.id)) return;
+  if (!_ctx.orgId) return;
+  markLocalWrite(r.id);
   const supa = createSupabaseBrowserClient();
   safe(supa.from("update_requests").upsert(updateRequestToSupa(r, _ctx.orgId)));
 }

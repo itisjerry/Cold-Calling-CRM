@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Sparkles } from "lucide-react";
@@ -30,7 +31,7 @@ export function OnboardingBanner() {
             Load demo data
           </Button>
           <Button size="sm" variant="outline" asChild>
-            <a href="/import">Import CSV</a>
+            <Link href="/import">Import CSV</Link>
           </Button>
         </div>
       </div>

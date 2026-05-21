@@ -9,8 +9,8 @@ export async function POST(req: Request) {
   const url = new URL(req.url);
   const provided = url.searchParams.get("secret");
   const expected = process.env.CLOUDTALK_WEBHOOK_SECRET;
-  if (expected && provided !== expected) {
-    return NextResponse.json({ ok: false, error: "bad secret" }, { status: 401 });
+  if (!expected || provided !== expected) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   const callId = url.searchParams.get("call_id");
   if (!callId) return NextResponse.json({ ok: false, error: "call_id required" }, { status: 400 });

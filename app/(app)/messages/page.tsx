@@ -202,9 +202,13 @@ function Thread({
   // listener flips an indicator that auto-clears 2.5 s after the last ping.
   // Broadcast (not postgres_changes) — typing is ephemeral, no DB write needed.
   const pairKey = React.useMemo(() => {
+    // Channel name includes both user ids (sorted) AND the org id so it's not
+    // guessable from a cross-org session. Broadcast channels aren't RLS-bound,
+    // so the org scope is the only thing protecting the typing signal.
     const [a, b] = [me.id, partner.id].sort();
-    return `typing:${a}:${b}`;
-  }, [me.id, partner.id]);
+    const orgKey = me.org_id || "noorg";
+    return `typing:${orgKey}:${a}:${b}`;
+  }, [me.id, partner.id, me.org_id]);
 
   const typingChannelRef = React.useRef<ReturnType<ReturnType<typeof createSupabaseBrowserClient>["channel"]> | null>(null);
   const typingTimerRef = React.useRef<number | null>(null);

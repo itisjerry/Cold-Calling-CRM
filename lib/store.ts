@@ -136,9 +136,8 @@ interface StoreState {
   // activity feed
   logActivity: (e: Partial<ActivityEvent> & { kind: string }) => void;
 
-  // saved views
-  saveView: (v: Partial<SavedView> & { name: string; scope: SavedView["scope"]; query: SavedView["query"] }) => SavedView;
-  deleteView: (id: string) => void;
+  // saved views — REMOVED. Was local-only with no `saved_views` table and
+  // no UI consumer. Bring back as a real feature with a table + RLS if needed.
 
   // messages (chat between admin <-> agent, optionally tagged to a lead/project)
   sendMessage: (m: { to_user: string; body: string; lead_id?: string | null; project_id?: string | null }) => Message;
@@ -1165,24 +1164,6 @@ export const useStore = create<StoreState>()(
         set({ activity: trimmed });
         persistActivity(ev);
       },
-
-      saveView: (v) => {
-        const actor = get().currentUserId;
-        const sv: SavedView = {
-          id: uid("v-"),
-          org_id: "demo",
-          user_id: v.user_id ?? actor,
-          scope: v.scope,
-          name: v.name,
-          query: v.query,
-          shared: v.shared ?? false,
-          created_at: nowIso(),
-        };
-        set({ savedViews: [sv, ...get().savedViews] });
-        return sv;
-      },
-      deleteView: (id) =>
-        set({ savedViews: get().savedViews.filter((v) => v.id !== id) }),
 
       sendMessage: (m) => {
         const actor = get().currentUserId;

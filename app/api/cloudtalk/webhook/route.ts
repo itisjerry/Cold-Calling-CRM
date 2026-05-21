@@ -25,11 +25,14 @@ function normalizePhone(p: string | null | undefined) {
 }
 
 export async function POST(req: Request) {
+  // Require the shared secret to be configured AND to match the request.
+  // Without this guard, an unset env var let any anonymous POST mutate
+  // calls/sms_messages and create leads.
   const expectedSecret = process.env.CLOUDTALK_WEBHOOK_SECRET;
   const url = new URL(req.url);
   const providedSecret = url.searchParams.get("secret");
-  if (expectedSecret && providedSecret !== expectedSecret) {
-    return NextResponse.json({ ok: false, error: "bad secret" }, { status: 401 });
+  if (!expectedSecret || providedSecret !== expectedSecret) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
   let payload: any;
