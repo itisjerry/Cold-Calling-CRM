@@ -10,6 +10,14 @@
 -- the owner every hour after the threshold is breached — we only ping once
 -- per SLA cycle.
 
+-- Columns the app code has always expected but were never in the original
+-- 0001_init schema — add them defensively before the SLA index references
+-- them. Safe no-ops if a freshly seeded project already has them.
+alter table leads
+  add column if not exists sandboxed boolean default false,
+  add column if not exists not_interested_reason text,
+  add column if not exists next_attempt_at timestamptz;
+
 alter table org_settings
   add column if not exists sla_hours int default 48;
 
