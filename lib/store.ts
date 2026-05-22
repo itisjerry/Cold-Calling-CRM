@@ -16,7 +16,8 @@ import { resolveTimezone } from "./timezones";
 import { scheduleNextAttempt } from "./lead-scheduler";
 import { SAMPLE_USERS } from "./sample-data";
 import {
-  persistLead, persistLeadsBulk, persistHistory, persistTask, persistReminder, persistProject,
+  persistLead, persistLeadsBulk, persistLeadAwait, persistLeadsBulkAwait,
+  persistHistory, persistTask, persistReminder, persistProject,
   persistNotification, persistNotificationsBulk, persistProfile, persistSettings, syncContext,
   persistMessage, persistMessagesBulk, persistUpdateRequest, persistActivity,
 } from "./supabase-sync-bridge";
@@ -76,15 +77,21 @@ interface StoreState {
   updateLead: (id: string, patch: Partial<Lead>) => void;
   /** Soft-delete: marks deleted_at and moves the lead to recycledLeads. The
    *  reason is shown in the Recycle Bin so admins can filter by why a lead
-   *  was thrown out. */
-  deleteLead: (id: string, reason?: string) => void;
+   *  was thrown out. RESOLVES only after Supabase confirms — if the write
+   *  fails the optimistic local move is rolled back and the Promise rejects.
+   *  This is what prevents the "lead came back from Recycle Bin after a
+   *  refresh" bug — the UI awaits this and so the user literally can't
+   *  refresh mid-write. */
+  deleteLead: (id: string, reason?: string) => Promise<void>;
   bulkUpdate: (ids: string[], patch: Partial<Lead>) => void;
-  /** Soft-delete a batch of leads with a shared reason. */
-  bulkDelete: (ids: string[], reason?: string) => void;
-  /** Move a lead out of the recycle bin back to the active leads list. */
-  restoreLead: (id: string) => void;
-  /** Restore many recycled leads at once. */
-  restoreLeadsBulk: (ids: string[]) => void;
+  /** Soft-delete a batch of leads with a shared reason. Awaitable + rollback,
+   *  see deleteLead. */
+  bulkDelete: (ids: string[], reason?: string) => Promise<void>;
+  /** Move a lead out of the recycle bin back to the active leads list.
+   *  Awaitable + rollback, see deleteLead. */
+  restoreLead: (id: string) => Promise<void>;
+  /** Restore many recycled leads at once. Awaitable + rollback, see deleteLead. */
+  restoreLeadsBulk: (ids: string[]) => Promise<void>;
   assignLead: (leadId: string, agentId: string, note?: string) => void;
   assignLeadsBulk: (leadIds: string[], agentId: string) => void;
   roundRobinAssign: (leadIds: string[], agentIds: string[]) => void;
@@ -589,7 +596,7 @@ export const useStore = create<StoreState>()(
         if (updated) persistLead(updated);
       },
 
-      deleteLead: (id, reason) => {
+      deleteLead: async (id, reason) => {
         const victim = get().leads.find((l) => l.id === id);
         if (!victim) return;
         // Soft-delete: keep the lead in the DB (and in memory under recycledLeads)
@@ -601,11 +608,24 @@ export const useStore = create<StoreState>()(
           deleted_reason: reason?.trim() || victim.deleted_reason || null,
           updated_at: nowIso(),
         };
+        // Optimistic local move.
         set({
           leads: get().leads.filter((l) => l.id !== id),
           recycledLeads: [recycled, ...get().recycledLeads.filter((l) => l.id !== id)],
         });
-        persistLead(recycled);
+        // Await Supabase confirmation. If the write fails, ROLL BACK so the
+        // user isn't shown a "moved to Recycle Bin" toast for a lead that
+        // never actually got soft-deleted. Without this rollback a refresh
+        // would silently restore the lead — the exact bug we're fixing.
+        try {
+          await persistLeadAwait(recycled);
+        } catch (err) {
+          set({
+            leads: [victim, ...get().leads.filter((l) => l.id !== id)],
+            recycledLeads: get().recycledLeads.filter((l) => l.id !== id),
+          });
+          throw err;
+        }
         get().addHistory({
           lead_id: id,
           type: "status",
@@ -621,7 +641,7 @@ export const useStore = create<StoreState>()(
         set({ leads: next });
         next.filter((l) => set2.has(l.id)).forEach((l) => persistLead(l));
       },
-      bulkDelete: (ids, reason) => {
+      bulkDelete: async (ids, reason) => {
         const set2 = new Set(ids);
         const victims = get().leads.filter((l) => set2.has(l.id));
         if (victims.length === 0) return;
@@ -635,15 +655,25 @@ export const useStore = create<StoreState>()(
           deleted_reason: trimmed || v.deleted_reason || null,
           updated_at: stamp,
         }));
+        // Optimistic local move.
         set({
           leads: get().leads.filter((l) => !set2.has(l.id)),
           recycledLeads: [...recycled, ...get().recycledLeads.filter((l) => !set2.has(l.id))],
         });
-        persistLeadsBulk(recycled);
+        // Await + rollback. See deleteLead for the why.
+        try {
+          await persistLeadsBulkAwait(recycled);
+        } catch (err) {
+          set({
+            leads: [...victims, ...get().leads.filter((l) => !set2.has(l.id))],
+            recycledLeads: get().recycledLeads.filter((l) => !set2.has(l.id)),
+          });
+          throw err;
+        }
         get().logActivity({ kind: "leads_recycled", payload: { count: recycled.length, reason: trimmed } });
       },
 
-      restoreLead: (id) => {
+      restoreLead: async (id) => {
         const victim = get().recycledLeads.find((l) => l.id === id);
         if (!victim) return;
         const restored: Lead = { ...victim, deleted_at: null, deleted_by: null, updated_at: nowIso() };
@@ -651,11 +681,19 @@ export const useStore = create<StoreState>()(
           recycledLeads: get().recycledLeads.filter((l) => l.id !== id),
           leads: [restored, ...get().leads.filter((l) => l.id !== id)],
         });
-        persistLead(restored);
+        try {
+          await persistLeadAwait(restored);
+        } catch (err) {
+          set({
+            leads: get().leads.filter((l) => l.id !== id),
+            recycledLeads: [victim, ...get().recycledLeads.filter((l) => l.id !== id)],
+          });
+          throw err;
+        }
         get().logActivity({ kind: "lead_restored", target_table: "leads", target_id: id, payload: { name: victim.name } });
       },
 
-      restoreLeadsBulk: (ids) => {
+      restoreLeadsBulk: async (ids) => {
         const set2 = new Set(ids);
         const victims = get().recycledLeads.filter((l) => set2.has(l.id));
         if (victims.length === 0) return;
@@ -665,7 +703,15 @@ export const useStore = create<StoreState>()(
           recycledLeads: get().recycledLeads.filter((l) => !set2.has(l.id)),
           leads: [...restored, ...get().leads.filter((l) => !set2.has(l.id))],
         });
-        persistLeadsBulk(restored);
+        try {
+          await persistLeadsBulkAwait(restored);
+        } catch (err) {
+          set({
+            leads: get().leads.filter((l) => !set2.has(l.id)),
+            recycledLeads: [...victims, ...get().recycledLeads.filter((l) => !set2.has(l.id))],
+          });
+          throw err;
+        }
         get().logActivity({ kind: "leads_restored", payload: { count: restored.length } });
       },
 

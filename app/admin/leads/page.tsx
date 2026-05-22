@@ -439,10 +439,15 @@ export default function AdminAllLeadsPage() {
         contextLine={`${selected.length} lead${selected.length === 1 ? "" : "s"} selected`}
         presets={RECYCLE_REASONS}
         confirmLabel={`Recycle ${selected.length}`}
-        onConfirm={(reason) => {
-          bulkDelete(selected, reason);
-          toast.success(`Moved ${selected.length} to Recycle Bin`);
-          setSelected([]);
+        onConfirm={async (reason) => {
+          const count = selected.length;
+          try {
+            await bulkDelete(selected, reason);
+            toast.success(`Moved ${count} to Recycle Bin`);
+            setSelected([]);
+          } catch (err: any) {
+            toast.error(`Couldn't move to Recycle Bin — ${err?.message ?? "try again"}`);
+          }
         }}
       />
     </div>

@@ -208,6 +208,42 @@ export function persistLeadsBulk(leads: Lead[]) {
   safe(supa.from("leads").upsert(leads.map((l) => leadToSupa(l, _ctx.orgId!))), `persistLeadsBulk:${leads.length}`);
 }
 
+// Awaitable variants for destructive lifecycle changes (Recycle Bin / Restore).
+// Unlike persistLead, these RESOLVE only after Supabase confirms the write
+// (or REJECT with the error). The UI awaits these before showing a success
+// toast — so a user can't refresh the page while a soft-delete is still on
+// the wire, which was the root cause of leads silently coming back from the
+// Recycle Bin after a refresh.
+//
+// Throws if the sync context isn't set (signed out / not hydrated yet) so
+// callers can fall back to a "stay in local state only" path if needed.
+export async function persistLeadAwait(lead: Lead): Promise<void> {
+  if (!_ctx.orgId) throw new Error("Sync not active");
+  markLocalWrite(lead.id);
+  const supa = createSupabaseBrowserClient();
+  const { error } = await supa.from("leads").upsert(leadToSupa(lead, _ctx.orgId));
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.warn("[supabase-sync] persistLeadAwait failed:", error);
+    throw error;
+  }
+}
+
+export async function persistLeadsBulkAwait(leads: Lead[]): Promise<void> {
+  if (!_ctx.orgId) throw new Error("Sync not active");
+  if (leads.length === 0) return;
+  leads.forEach((l) => markLocalWrite(l.id));
+  const supa = createSupabaseBrowserClient();
+  const { error } = await supa
+    .from("leads")
+    .upsert(leads.map((l) => leadToSupa(l, _ctx.orgId!)));
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.warn(`[supabase-sync] persistLeadsBulkAwait(${leads.length}) failed:`, error);
+    throw error;
+  }
+}
+
 export function persistHistory(h: LeadHistory) {
   if (!_ctx.orgId) return;
   markLocalWrite(h.id);

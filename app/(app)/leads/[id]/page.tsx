@@ -273,10 +273,17 @@ export default function LeadDetailPage() {
         contextLine={`${lead.name}${lead.company ? ` · ${lead.company}` : ""}`}
         presets={RECYCLE_REASONS}
         confirmLabel="Recycle"
-        onConfirm={(reason) => {
-          deleteLead(lead.id, reason);
-          toast.success("Moved to Recycle Bin");
-          router.push("/leads");
+        onConfirm={async (reason) => {
+          // Await the Supabase write before navigating away. Navigating
+          // while the soft-delete is still on the wire was how leads ended
+          // up silently restored after a refresh.
+          try {
+            await deleteLead(lead.id, reason);
+            toast.success("Moved to Recycle Bin");
+            router.push("/leads");
+          } catch (err: any) {
+            toast.error(`Couldn't move to Recycle Bin — ${err?.message ?? "try again"}`);
+          }
         }}
       />
     </div>

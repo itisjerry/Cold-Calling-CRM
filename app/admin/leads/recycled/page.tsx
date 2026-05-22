@@ -83,11 +83,16 @@ export default function RecycleBinPage() {
     else setSelected(new Set(filtered.map((l) => l.id)));
   };
 
-  const restoreSelected = () => {
+  const restoreSelected = async () => {
     if (selected.size === 0) return;
-    restoreLeadsBulk([...selected]);
-    toast.success(`Restored ${selected.size} lead${selected.size === 1 ? "" : "s"}`);
-    setSelected(new Set());
+    const count = selected.size;
+    try {
+      await restoreLeadsBulk([...selected]);
+      toast.success(`Restored ${count} lead${count === 1 ? "" : "s"}`);
+      setSelected(new Set());
+    } catch (err: any) {
+      toast.error(`Couldn't restore — ${err?.message ?? "try again"}`);
+    }
   };
 
   return (
@@ -265,9 +270,13 @@ export default function RecycleBinPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => {
-                          restoreLead(l.id);
-                          toast.success(`Restored ${l.name}`);
+                        onClick={async () => {
+                          try {
+                            await restoreLead(l.id);
+                            toast.success(`Restored ${l.name}`);
+                          } catch (err: any) {
+                            toast.error(`Couldn't restore — ${err?.message ?? "try again"}`);
+                          }
                         }}
                       >
                         <RotateCcw className="h-3.5 w-3.5 mr-1" /> Restore

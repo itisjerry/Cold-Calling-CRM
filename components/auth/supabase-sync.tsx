@@ -2,7 +2,11 @@
 import * as React from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useStore } from "@/lib/store";
-import { setSyncContext, consumeLocalEcho } from "@/lib/supabase-sync-bridge";
+import {
+  setSyncContext, consumeLocalEcho,
+  persistLeadsBulkAwait,
+} from "@/lib/supabase-sync-bridge";
+import type { Lead } from "@/types";
 
 /**
  * Mounts inside the app layout. On first render after sign-in:
@@ -75,14 +79,81 @@ export function SupabaseSync() {
       ]);
       if (cancelled) return;
 
+      let serverActive = (activeLeadsRes.data as any[])?.map(coerceLead) ?? [];
+      let serverRecycled = (recycledLeadsRes.data as any[])?.map(coerceLead) ?? [];
+
+      // ----- Hydration safety net for in-flight Recycle/Restore writes -------
+      //
+      // localStorage may be ahead of Supabase if the user closed the tab (or
+      // their network blipped) before a soft-delete / restore write landed.
+      // For each lead present in BOTH the local store and the Supabase fetch,
+      // we compare updated_at and trust whichever is newer.
+      //
+      // If localStorage is newer AND the lifecycle bucket disagrees, we move
+      // the lead into the local-truth bucket AND fire a background replay so
+      // Supabase eventually catches up.
+      //
+      // This is what prevents "I recycled some leads then closed the tab and
+      // when I came back they were active again" — even in the rare case where
+      // the awaitable write never resolved.
+      const local = useStore.getState();
+      const localActiveById = new Map(local.leads.map((l) => [l.id, l]));
+      const localRecycledById = new Map(local.recycledLeads.map((l) => [l.id, l]));
+      const replayDeletes: Lead[] = [];
+      const replayRestores: Lead[] = [];
+
+      const newer = (a?: string | null, b?: string | null) =>
+        (a ?? "") > (b ?? "");
+
+      // Server says active, local says recycled → if local is newer, the user
+      // soft-deleted it locally but the write was lost. Re-recycle it.
+      serverActive = serverActive.filter((srv) => {
+        const lcl = localRecycledById.get(srv.id);
+        if (lcl && lcl.deleted_at && newer(lcl.updated_at, srv.updated_at)) {
+          replayDeletes.push(lcl);
+          serverRecycled = [lcl, ...serverRecycled.filter((r) => r.id !== srv.id)];
+          return false;
+        }
+        return true;
+      });
+
+      // Server says recycled, local says active → if local is newer, the user
+      // restored it locally but the write was lost. Re-restore it.
+      serverRecycled = serverRecycled.filter((srv) => {
+        const lcl = localActiveById.get(srv.id);
+        if (lcl && !lcl.deleted_at && newer(lcl.updated_at, srv.updated_at)) {
+          replayRestores.push(lcl);
+          serverActive = [lcl, ...serverActive.filter((a) => a.id !== srv.id)];
+          return false;
+        }
+        return true;
+      });
+
       hydrate({
-        leads: (activeLeadsRes.data as any[])?.map(coerceLead) ?? [],
-        recycledLeads: (recycledLeadsRes.data as any[])?.map(coerceLead) ?? [],
+        leads: serverActive,
+        recycledLeads: serverRecycled,
         history: (histRes.data as any[])?.map(coerceHistory) ?? [],
         projects: (projRes.data as any[])?.map(coerceProject) ?? [],
         tasks: (taskRes.data as any[])?.map(coerceTask) ?? [],
         reminders: (remRes.data as any[])?.map(coerceReminder) ?? [],
       });
+
+      // Fire-and-forget the replays. Errors land in console; the local state
+      // is already correct so the user isn't blocked.
+      if (replayDeletes.length > 0) {
+        // eslint-disable-next-line no-console
+        console.info(`[supabase-sync] replaying ${replayDeletes.length} lost soft-delete(s)`);
+        persistLeadsBulkAwait(replayDeletes).catch((e) =>
+          console.warn("[supabase-sync] replay soft-delete failed:", e),
+        );
+      }
+      if (replayRestores.length > 0) {
+        // eslint-disable-next-line no-console
+        console.info(`[supabase-sync] replaying ${replayRestores.length} lost restore(s)`);
+        persistLeadsBulkAwait(replayRestores).catch((e) =>
+          console.warn("[supabase-sync] replay restore failed:", e),
+        );
+      }
       // Replace the demo users array with real org members.
       const orgUsers = (profilesRes.data as any[])?.map(coerceProfile);
       if (orgUsers && orgUsers.length > 0) {

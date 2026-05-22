@@ -465,10 +465,15 @@ export default function LeadsPage() {
         contextLine={`${selected.size} lead${selected.size === 1 ? "" : "s"} selected`}
         presets={RECYCLE_REASONS}
         confirmLabel={`Recycle ${selected.size}`}
-        onConfirm={(reason) => {
-          bulkDelete([...selected], reason);
-          toast.success(`Moved ${selected.size} to Recycle Bin`);
-          setSelected(new Set());
+        onConfirm={async (reason) => {
+          const count = selected.size;
+          try {
+            await bulkDelete([...selected], reason);
+            toast.success(`Moved ${count} to Recycle Bin`);
+            setSelected(new Set());
+          } catch (err: any) {
+            toast.error(`Couldn't move to Recycle Bin — ${err?.message ?? "try again"}`);
+          }
         }}
       />
     </div>
