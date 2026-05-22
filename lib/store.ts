@@ -5,6 +5,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { useShallow } from "zustand/react/shallow";
 import type {
   Lead, LeadHistory, Project, Task, OrgSettings, LeadStatus, LeadTemp, PipelineStage, ProjectStage,
   User, Reminder, UpdateRequest, Notification, ActivityEvent, SavedView, OrgBranding, NotificationKind,
@@ -1326,8 +1327,16 @@ export function useIsAdmin() {
     return u?.role === "admin";
   });
 }
+// Filter creates a new array each render, which previously meant every
+// component using this hook got a "new" reference on every render — fine
+// for rendering, but lethal when used as a useEffect dependency (caused
+// the Push-leads dialog to infinite-loop with React error #185). Wrap in
+// useShallow so consumers get a stable reference when the underlying user
+// rows haven't actually changed.
 export function useAgents() {
-  return useStore((s) => s.users.filter((u) => u.role === "agent" && u.active));
+  return useStore(
+    useShallow((s) => s.users.filter((u) => u.role === "agent" && u.active)),
+  );
 }
 
 /** Unread inbound messages for the current user. */

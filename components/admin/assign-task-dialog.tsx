@@ -28,15 +28,17 @@ export function AssignTaskDialog({ open, onOpenChange, leadId, projectId, presel
   const [priority, setPriority] = React.useState<"low" | "medium" | "high" | "urgent">("medium");
   const [agentId, setAgentId] = React.useState<string>("");
 
+  // Reset only on open→true to avoid an infinite loop if agents reference
+  // flickers (the bug that caused React #185 in PushLeadDialog).
   React.useEffect(() => {
-    if (open) {
-      setTitle("");
-      setDesc("");
-      setDue("");
-      setPriority("medium");
-      setAgentId(preselectedAgentId ?? agents[0]?.id ?? "");
-    }
-  }, [open, preselectedAgentId, agents]);
+    if (!open) return;
+    setTitle("");
+    setDesc("");
+    setDue("");
+    setPriority("medium");
+    setAgentId(preselectedAgentId ?? agents[0]?.id ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, preselectedAgentId]);
 
   const submit = () => {
     if (!title.trim()) return toast.error("Add a task title");

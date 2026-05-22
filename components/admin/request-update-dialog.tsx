@@ -30,26 +30,29 @@ export function RequestUpdateDialog({ open, onOpenChange, leadId, projectId, pre
   const [selectedLead, setSelectedLead] = React.useState<string>(leadId ?? "");
   const [selectedProject, setSelectedProject] = React.useState<string>(projectId ?? "");
 
+  // Reset only on open→true. Depending on the live `agents` / `leads`
+  // arrays here caused an infinite render loop (React #185) because both
+  // selectors return new array references on every render.
   React.useEffect(() => {
-    if (open) {
-      // default due to 24h from now
-      const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
-      setDue(d.toISOString().slice(0, 16));
-      setQuestion("");
-      setSelectedLead(leadId ?? "");
-      setSelectedProject(projectId ?? "");
+    if (!open) return;
+    // default due to 24h from now
+    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    setDue(d.toISOString().slice(0, 16));
+    setQuestion("");
+    setSelectedLead(leadId ?? "");
+    setSelectedProject(projectId ?? "");
 
-      // try to auto-pick the agent based on the linked lead's owner
-      if (leadId) {
-        const lead = leads.find((l) => l.id === leadId);
-        if (lead?.owner_id) {
-          setAgentId(lead.owner_id);
-          return;
-        }
+    // try to auto-pick the agent based on the linked lead's owner
+    if (leadId) {
+      const lead = leads.find((l) => l.id === leadId);
+      if (lead?.owner_id) {
+        setAgentId(lead.owner_id);
+        return;
       }
-      setAgentId(preselectedAgentId ?? agents[0]?.id ?? "");
     }
-  }, [open, leadId, projectId, preselectedAgentId, agents, leads]);
+    setAgentId(preselectedAgentId ?? agents[0]?.id ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, leadId, projectId, preselectedAgentId]);
 
   const submit = () => {
     if (!question.trim()) return toast.error("Type a question");

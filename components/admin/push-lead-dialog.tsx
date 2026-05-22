@@ -30,14 +30,20 @@ export function PushLeadDialog({ open, onOpenChange, leadIds = [] }: Props) {
   const [selectedAgents, setSelectedAgents] = React.useState<string[]>([]);
   const [note, setNote] = React.useState("");
 
+  // Reset to defaults each time the dialog opens. We deliberately depend
+  // only on `open` — the `agents` array from useAgents() can change
+  // reference even when the underlying agent list is the same (and the
+  // un-shallowed version was the cause of React error #185 here). Reading
+  // the latest `agents` inside the effect is fine since the effect only
+  // fires on the open→true transition.
   React.useEffect(() => {
-    if (open) {
-      setMode(leadIds.length > 1 ? "round-robin" : "single");
-      setAgentId(agents[0]?.id ?? "");
-      setSelectedAgents(agents.map((a) => a.id));
-      setNote("");
-    }
-  }, [open, leadIds.length, agents]);
+    if (!open) return;
+    setMode(leadIds.length > 1 ? "round-robin" : "single");
+    setAgentId(agents[0]?.id ?? "");
+    setSelectedAgents(agents.map((a) => a.id));
+    setNote("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const targetLeads = leads.filter((l) => leadIds.includes(l.id));
 

@@ -29,16 +29,19 @@ export function SendReminderDialog({ open, onOpenChange, leadId, projectId, pres
   const [multi, setMulti] = React.useState<string[]>([]);
   const [single, setSingle] = React.useState<string>("");
 
+  // Reset only on open→true. See PushLeadDialog comment — depending on
+  // `agents` here would re-fire whenever the filtered array reference
+  // changed and could infinite-loop with React #185.
   React.useEffect(() => {
-    if (open) {
-      setMessage("");
-      // default fire at 1h from now
-      const d = new Date(Date.now() + 60 * 60 * 1000);
-      setFiresAt(d.toISOString().slice(0, 16));
-      setSingle(preselectedAgentId ?? agents[0]?.id ?? "");
-      setMulti(preselectedAgentId ? [preselectedAgentId] : []);
-    }
-  }, [open, preselectedAgentId, agents]);
+    if (!open) return;
+    setMessage("");
+    // default fire at 1h from now
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    setFiresAt(d.toISOString().slice(0, 16));
+    setSingle(preselectedAgentId ?? agents[0]?.id ?? "");
+    setMulti(preselectedAgentId ? [preselectedAgentId] : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, preselectedAgentId]);
 
   const submit = () => {
     if (!message.trim()) return toast.error("Reminder message is required");
