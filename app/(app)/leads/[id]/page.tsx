@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LocalTime } from "@/components/leads/local-time";
 import { QuickLogModal } from "@/components/leads/quick-log-modal";
 import { ReasonPickerDialog } from "@/components/leads/reason-picker-dialog";
+import { EditLeadDialog } from "@/components/admin/edit-lead-dialog";
 import { RECYCLE_REASONS, SERVICE_CATEGORIES, categoryColor } from "@/lib/lead-taxonomy";
 import { CallButton } from "@/components/leads/call-button";
 import { LeadPhonesBlock } from "@/components/leads/lead-phones-block";
@@ -19,7 +20,7 @@ import { CallActionsBar } from "@/components/leads/call-actions-bar";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
 import { cn, formatPhone, formatMoney, relativeTime, TEMP_COLORS, STATUS_COLORS } from "@/lib/utils";
-import { Phone, Mail, Building, MapPin, Briefcase, ArrowLeft, MessageSquare, Trash2, Star } from "lucide-react";
+import { Phone, Mail, Building, MapPin, Briefcase, ArrowLeft, MessageSquare, Trash2, Star, Pencil } from "lucide-react";
 import { toast } from "sonner";
 
 export default function LeadDetailPage() {
@@ -35,6 +36,7 @@ export default function LeadDetailPage() {
   const isAdmin = useIsAdmin();
   const [quickOpen, setQuickOpen] = React.useState(false);
   const [recycleOpen, setRecycleOpen] = React.useState(false);
+  const [editOpen, setEditOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [calls, setCalls] = React.useState<any[]>([]);
 
@@ -164,6 +166,15 @@ export default function LeadDetailPage() {
               {isAdmin && (
                 <Button
                   variant="outline"
+                  title="Edit lead details"
+                  onClick={() => setEditOpen(true)}
+                >
+                  <Pencil className="h-4 w-4" />
+                </Button>
+              )}
+              {isAdmin && (
+                <Button
+                  variant="outline"
                   title="Move to Recycle Bin"
                   onClick={() => setRecycleOpen(true)}
                 >
@@ -265,6 +276,9 @@ export default function LeadDetailPage() {
       </div>
 
       <QuickLogModal open={quickOpen} onOpenChange={setQuickOpen} lead={lead} />
+      {isAdmin && (
+        <EditLeadDialog open={editOpen} onOpenChange={setEditOpen} lead={lead} />
+      )}
       <ReasonPickerDialog
         open={recycleOpen}
         onOpenChange={setRecycleOpen}
