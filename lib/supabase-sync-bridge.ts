@@ -210,15 +210,21 @@ export function persistLeadsBulk(leads: Lead[]) {
 
 // Awaitable variants for destructive lifecycle changes (Recycle Bin / Restore).
 // Unlike persistLead, these RESOLVE only after Supabase confirms the write
-// (or REJECT with the error). The UI awaits these before showing a success
-// toast — so a user can't refresh the page while a soft-delete is still on
-// the wire, which was the root cause of leads silently coming back from the
-// Recycle Bin after a refresh.
+// (or REJECT with the actual Supabase error). The UI awaits these before
+// showing a success toast — so a user can't refresh the page while a
+// soft-delete is still on the wire, which was the root cause of leads
+// silently coming back from the Recycle Bin after a refresh.
 //
-// Throws if the sync context isn't set (signed out / not hydrated yet) so
-// callers can fall back to a "stay in local state only" path if needed.
+// When the sync context isn't set (not signed in, demo mode, or
+// SupabaseSync hasn't finished hydrating yet) these resolve as no-ops —
+// the local optimistic state is the source of truth in that case, the
+// zustand persist middleware keeps it in localStorage, and the hydration
+// safety net in SupabaseSync replays the write the next time sync starts.
+// We deliberately don't throw — surfacing "Sync not active" as an error
+// would block legitimate local-only edits in demo mode and during the
+// brief post-load window before profile fetch completes.
 export async function persistLeadAwait(lead: Lead): Promise<void> {
-  if (!_ctx.orgId) throw new Error("Sync not active");
+  if (!_ctx.orgId) return;
   markLocalWrite(lead.id);
   const supa = createSupabaseBrowserClient();
   const { error } = await supa.from("leads").upsert(leadToSupa(lead, _ctx.orgId));
@@ -230,7 +236,7 @@ export async function persistLeadAwait(lead: Lead): Promise<void> {
 }
 
 export async function persistLeadsBulkAwait(leads: Lead[]): Promise<void> {
-  if (!_ctx.orgId) throw new Error("Sync not active");
+  if (!_ctx.orgId) return;
   if (leads.length === 0) return;
   leads.forEach((l) => markLocalWrite(l.id));
   const supa = createSupabaseBrowserClient();
