@@ -165,8 +165,25 @@ function projectToSupa(p: Project, orgId: string) {
 // ===== Persist helpers (fire-and-forget; we don't await UI rendering on them) =====
 
 // Supabase query builders are thenable — wrap with Promise.resolve to await.
-function safe(b: any) {
-  Promise.resolve(b).catch(() => { /* swallow background errors */ });
+// Background writes used to silently swallow every error. That is exactly how
+// we ended up with an empty audit log when 41 leads were destroyed — every
+// activity_events / lead_history insert was failing without anyone seeing it.
+// Now we log to the browser console (and capture Supabase's `error` field on
+// the resolved response too, since the .then path returns { error } instead
+// of throwing). The UI still doesn't block on these — they remain async — but
+// the failure is visible the next time anyone opens devtools.
+function safe(b: any, opName?: string) {
+  Promise.resolve(b)
+    .then((res: any) => {
+      if (res && typeof res === "object" && "error" in res && res.error) {
+        // eslint-disable-next-line no-console
+        console.warn(`[supabase-sync] ${opName ?? "background write"} failed:`, res.error);
+      }
+    })
+    .catch((err) => {
+      // eslint-disable-next-line no-console
+      console.warn(`[supabase-sync] ${opName ?? "background write"} threw:`, err);
+    });
 }
 
 // Leads are never hard-deleted — see store.deleteLead. The legacy "delete"
@@ -181,21 +198,21 @@ export function persistLead(lead: Lead, mode: "upsert" | "delete" = "upsert") {
       : lead,
     _ctx.orgId,
   );
-  safe(supa.from("leads").upsert(row));
+  safe(supa.from("leads").upsert(row), `persistLead:${mode}`);
 }
 
 export function persistLeadsBulk(leads: Lead[]) {
   if (!_ctx.orgId || leads.length === 0) return;
   leads.forEach((l) => markLocalWrite(l.id));
   const supa = createSupabaseBrowserClient();
-  safe(supa.from("leads").upsert(leads.map((l) => leadToSupa(l, _ctx.orgId!))));
+  safe(supa.from("leads").upsert(leads.map((l) => leadToSupa(l, _ctx.orgId!))), `persistLeadsBulk:${leads.length}`);
 }
 
 export function persistHistory(h: LeadHistory) {
   if (!_ctx.orgId) return;
   markLocalWrite(h.id);
   const supa = createSupabaseBrowserClient();
-  safe(supa.from("lead_history").upsert(historyToSupa(h, _ctx.orgId)));
+  safe(supa.from("lead_history").upsert(historyToSupa(h, _ctx.orgId)), `persistHistory:${h.type}`);
 }
 
 export function persistTask(t: Task, mode: "upsert" | "delete" = "upsert") {
@@ -384,5 +401,8 @@ export function persistActivity(e: ActivityEvent) {
   if (!_ctx.orgId) return;
   markLocalWrite(e.id);
   const supa = createSupabaseBrowserClient();
-  safe(supa.from("activity_events").insert(activityToSupa(e, _ctx.orgId)));
+  // Tag this one explicitly — activity_events being silently empty was the
+  // smoking gun that hid the 41-lead loss. If RLS or schema starts rejecting
+  // these again we want a visible warning, not a silent gap.
+  safe(supa.from("activity_events").insert(activityToSupa(e, _ctx.orgId)), `persistActivity:${e.kind}`);
 }
