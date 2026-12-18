@@ -22,16 +22,12 @@ export const dynamic = "force-dynamic";
 //   - owner_id IS NULL        (no one to ping)
 
 export async function GET(req: Request) {
-  // Verify Vercel cron signature. In production Vercel sets the
-  // x-vercel-cron header AND requires CRON_SECRET via the Authorization
-  // bearer token. Allow either signal so manual ?secret=... calls also work.
+  // Require CRON_SECRET as a Bearer token. The x-vercel-cron header can be sent by
+  // anyone, so it is not trusted on its own.
   const auth = req.headers.get("authorization");
-  const fromVercel = req.headers.get("x-vercel-cron");
   const secret = process.env.CRON_SECRET;
-  if (!fromVercel) {
-    if (!secret || auth !== `Bearer ${secret}`) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-    }
+  if (!secret || auth !== `Bearer ${secret}`) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
   const svc = createSupabaseServiceClient();

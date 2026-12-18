@@ -9,3 +9,8 @@ build
 next-env.d.ts
 .vercel
 .claude/
+
+# Cloudflare Workers build output
+.open-next/
+.wrangler/
+.dev.vars

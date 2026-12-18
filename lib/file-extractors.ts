@@ -42,7 +42,7 @@ function xlsxToText(buf: Buffer): { text: string; rows: number } {
 async function pdfToText(buf: Buffer): Promise<{ text: string; rows: number }> {
   // Dynamic require — pdf-parse pulls in a Node-only dep that we don't want
   // bundled into the edge.
-  const pdfParseMod: any = await import("pdf-parse" as any);
+  const pdfParseMod: any = await import("pdf-parse/lib/pdf-parse.js" as any); // the package root reads a test PDF from disk when bundled
   const pdfParse = pdfParseMod.default ?? pdfParseMod;
   const out = await pdfParse(buf);
   const text: string = (out?.text ?? "").trim();

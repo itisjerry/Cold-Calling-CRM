@@ -1,0 +1,47 @@
+name: cloudflare-build
+
+# Builds the app for Cloudflare Workers (OpenNext) on Linux and keeps the .open-next output as an artifact.
+# No Cloudflare credentials here: deploy the artifact with `wrangler deploy`, or let Workers Builds build from git.
+# NEXT_PUBLIC_* values are inlined at build time: set them as repository Actions variables (they are public).
+on:
+  push:
+    branches: [main, "feat/cloudflare-**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_VARS: ${{ toJSON(vars) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.x
+          cache: npm
+      - name: Install (scripts off)
+        # A lockfile written on Windows can miss Linux-only optional packages: fall back to npm install then.
+        run: npm ci --ignore-scripts || npm install --ignore-scripts --no-audit --no-fund
+      - name: Public build variables
+        run: node -e 'const v=JSON.parse(process.env.NEXT_PUBLIC_VARS||"{}");for(const [k,x] of Object.entries(v))if(k.startsWith("NEXT_PUBLIC_"))require("fs").appendFileSync(process.env.GITHUB_ENV,`${k}=${x}\n`)'
+      - name: Build for Workers
+        run: npx opennextjs-cloudflare build
+      - name: Fill the page cache from the build
+        run: npx opennextjs-cloudflare populateCache local
+      - name: Worker size (the paid plan allows 10 MiB compressed)
+        run: npx wrangler deploy --dry-run --outdir .wrangler-dry 2>&1 | grep -iE "upload|gzip|error" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: open-next
+          path: .open-next
+          include-hidden-files: true
+          retention-days: 14

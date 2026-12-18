@@ -68,15 +68,13 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "CloudTalk not configured" }, { status: 503 });
   }
 
-  // Lock the endpoint down: must come from Vercel Cron OR present the secret.
-  // If neither matches, reject. This holds even when no secret is set —
-  // only the Vercel-injected cron header can pass.
+  // Lock the endpoint down: the caller must present the secret. A request header
+  // such as x-vercel-cron can be sent by anyone, so it is not trusted.
   const url = new URL(req.url);
   const provided = url.searchParams.get("secret") || req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const expected = process.env.CLOUDTALK_WEBHOOK_SECRET;
-  const isVercelCron = req.headers.get("x-vercel-cron") === "1";
   const secretMatches = !!expected && provided === expected;
-  if (!isVercelCron && !secretMatches) {
+  if (!secretMatches) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
 
