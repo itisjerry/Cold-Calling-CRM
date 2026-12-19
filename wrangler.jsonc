@@ -9,8 +9,6 @@
   "observability": { "enabled": true },
   "workers_dev": true,
   "preview_urls": false,
-  // Crons paused after the move until the owner confirms (CloudTalk poll and SLA alerts had been stopped since the 9 Dec Vercel pause).
-  // To resume: "crons": ["0 9 * * *"].
-  "triggers": { "crons": [] },
+  "triggers": { "crons": ["0 9 * * *"] },
   "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "helio-crm" }]
 }
