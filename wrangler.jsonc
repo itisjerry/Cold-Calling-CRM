@@ -1,0 +1,16 @@
+// Cloudflare Workers settings (OpenNext). Secrets (SUPABASE_SERVICE_ROLE_KEY, CLOUDTALK_*, ANTHROPIC_API_KEY, CRON_SECRET) are set with `wrangler secret`, never here.
+// NEXT_PUBLIC_* are inlined at build time: they are GitHub Actions repository variables for the CI build.
+{
+  "name": "helio-crm",
+  "main": "cf-worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  // Active once pixellabsstudio.com uses the Cloudflare nameservers (glen / shubhi.ns.cloudflare.com).
+  "routes": [{ "pattern": "crm.pixellabsstudio.com", "custom_domain": true }],
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": { "crons": ["0 9 * * *"] },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "helio-crm" }]
+}
