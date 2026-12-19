@@ -5,6 +5,8 @@ const HAS_SUPABASE =
   !!process.env.NEXT_PUBLIC_SUPABASE_URL &&
   !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
+const MACHINE_ROUTES = ["/api/cloudtalk/webhook", "/api/cloudtalk/disposition/internal", "/api/cloudtalk/poll", "/api/cron/sla-check"];
+
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request: { headers: request.headers } });
   const path = request.nextUrl.pathname;
@@ -49,7 +51,9 @@ export async function updateSession(request: NextRequest) {
   const isPublicAsset =
     path.startsWith("/_next") ||
     path.startsWith("/favicon") ||
-    path.startsWith("/api/public");
+    path.startsWith("/api/public") ||
+    // Called by CloudTalk and the scheduled jobs, never by a signed-in user; each route checks its own secret.
+    MACHINE_ROUTES.includes(path);
 
   if (!user && !isAuthPage && !isPublicAsset && path !== "/") {
     const url = request.nextUrl.clone();
